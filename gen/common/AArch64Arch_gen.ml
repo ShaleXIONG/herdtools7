@@ -756,6 +756,52 @@ end
 
 type atom = StructuredAtom.t
 
+
+module GCSValue = struct
+
+  type nonrec atom = atom
+
+module GCSCapState = struct
+  type t = Valid | Inprogress
+  let compare lhs rhs = match lhs,rhs with
+    | Valid,Valid | Inprogress,Inprogress -> 0
+    | Valid,Inprogress -> -1
+    | Inprogress,Valid -> 1
+  let pp = function Valid -> "valid" | Inprogress -> "inprogress"
+end
+
+  type gcs_entry = GCSValue of int | GCSLabel of Code.proc * Label.t | GCSCap of Code.loc * GCSCapState.t
+  type gcs = gcs_entry array
+
+  let default_gcs = [||]
+
+  let compare_gcs_entry lhs rhs =
+      match lhs,rhs with
+      | GCSValue lhs,GCSValue rhs -> Base.Misc.int_compare lhs rhs
+      | GCSValue _,_ -> -1
+      | _,GCSValue _ -> 1
+      | GCSLabel (p1,l1),GCSLabel (p2,l2) -> Label.Full.compare (p1,l1) (p2,l2)
+      | GCSLabel _,GCSCap _ -> -1
+      | GCSCap _,GCSLabel _ -> 1
+      | GCSCap (lhs_loc,lhs_idx),GCSCap (rhs_loc,rhs_idx) ->
+          let c = Code.loc_compare lhs_loc rhs_loc in
+          if c <> 0 then c else GCSCapState.compare lhs_idx rhs_idx
+
+  let gcs_compare lhs rhs = Array.compare compare_gcs_entry lhs rhs
+
+  let set_gcsval _ _ _ = Warn.user_error "GCS value updates are not implemented"
+
+  let pp_gcs_entry ~hexa = function
+    | GCSValue v -> Printf.sprintf (if hexa then "0x%x" else "%d") v
+    | GCSLabel (proc,lab) -> Printf.sprintf "label:\"%s:%s\"" (Code.pp_proc proc) (Label.pp lab)
+    | GCSCap (loc,state) -> Printf.sprintf "SSCap(%s,%s)" (Code.pp_loc loc) (GCSCapState.pp state)
+
+
+  let pp_gcs ~hexa es =
+    Printf.sprintf "ssval_t: {%s}"
+      (String.concat "," (List.map (pp_gcs_entry ~hexa) (Array.to_list es)))
+end
+
 module Value = struct
 
   include Value_gen.Make(struct
@@ -928,7 +974,7 @@ module Value = struct
       else None
 
     let refers_virtual p = OutputAddress.refers_virtual p.AArch64PteVal.oa
-  end)
+  end)(GCSValue)
 
   let from_pte p = PteValue p
   let to_pte = function
