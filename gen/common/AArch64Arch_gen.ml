@@ -756,6 +756,44 @@ end
 
 type atom = StructuredAtom.t
 
+
+module GCSValue = struct
+
+  type nonrec atom = atom
+
+  type gcs_entry = GCSValue of int | GCSLabel of Code.proc * Label.t | GCSCap of Constant.SSCap.t
+  type gcs = gcs_entry array
+
+  let default_gcs = [||]
+
+  let compare_gcs_entry lhs rhs =
+      match lhs,rhs with
+      | GCSValue lhs,GCSValue rhs -> Base.Misc.int_compare lhs rhs
+      | GCSValue _,_ -> -1
+      | _,GCSValue _ -> 1
+      | GCSLabel (p1,l1),GCSLabel (p2,l2) -> Label.Full.compare (p1,l1) (p2,l2)
+      | GCSLabel _,GCSCap _ -> -1
+      | GCSCap _,GCSLabel _ -> 1
+      | GCSCap lhs,GCSCap rhs ->
+          ParsedConstant.compare (Constant.SSCap lhs) (Constant.SSCap rhs)
+
+  let gcs_compare lhs rhs = Array.compare compare_gcs_entry lhs rhs
+
+  let set_gcsval _ _ _ = Warn.user_error "GCS value updates are not implemented"
+
+  let to_constant ~hexa : gcs_entry -> ParsedConstant.v = function
+    | GCSValue v -> Constant.Concrete (Printf.sprintf (if hexa then "0x%x" else "%d") v)
+    | GCSLabel (proc,lab) -> Constant.mk_sym_virtual_label proc lab
+    | GCSCap cap -> Constant.SSCap cap
+
+  let pp_gcs_entry ~hexa gcs = ParsedConstant.pp_v (to_constant ~hexa gcs)
+
+  let pp_gcs ~hexa es =
+    Printf.sprintf "ssval_t: %s"
+      (ParsedConstant.pp_v (Constant.ConcreteVector (List.map (to_constant ~hexa) (Array.to_list es))))
+
+end
+
 module Value = struct
 
   include Value_gen.Make(struct
@@ -928,7 +966,7 @@ module Value = struct
       else None
 
     let refers_virtual p = OutputAddress.refers_virtual p.AArch64PteVal.oa
-  end)
+  end)(GCSValue)
 
   let from_pte p = PteValue p
   let to_pte = function

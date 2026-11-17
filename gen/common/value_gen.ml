@@ -36,9 +36,28 @@ module type PteType = sig
   val need_check_fault : atom option -> Code.extr
 end
 
+module type GCSType = sig
+  type atom
+  type gcs
+  val default_gcs : gcs
+  val pp_gcs : hexa:bool -> gcs -> string
+  val gcs_compare : gcs -> gcs -> int
+  val set_gcsval : atom -> Code.proc -> gcs -> gcs
+end
+
+module NoGCS(A:sig type atom end) = struct
+  type atom = A.atom
+  type gcs = unit
+  let default_gcs = ()
+  let pp_gcs ~hexa:_ _ = "[nogcs]"
+  let gcs_compare _ _ = 0
+  let set_gcsval _ _ gcs = gcs
+end
+
 module type S = sig
   include PteType
-  type v = NoValue | Plain of int | PteValue of pte
+  include GCSType with type atom := atom
+  type v = NoValue | Plain of int | PteValue of pte | GCS of gcs
   type env = (string * v) list
   val pp_v : ?hexa:bool -> v -> string
   val no_value : v
@@ -51,10 +70,11 @@ end
 
 (* Default implement for many functions in signature `S`
    use it by `include Make(...)` *)
-module Make(P:PteType) = struct
+module Make(P:PteType)(G:GCSType with type atom = P.atom) = struct
 
   include P
-  type v = NoValue | Plain of int | PteValue of pte
+  include (G : GCSType with type atom := atom and type gcs = G.gcs)
+  type v = NoValue | Plain of int | PteValue of pte | GCS of gcs
   type env = (string * v) list
 
   let no_value = NoValue
@@ -78,12 +98,16 @@ module Make(P:PteType) = struct
     | Plain _, NoValue -> 1
     | Plain _, _ -> -1
     | PteValue lhs, PteValue rhs -> pte_compare lhs rhs
+    | PteValue _, GCS _ -> -1
     | PteValue _, _ -> 1
+    | GCS lhs,GCS rhs -> gcs_compare lhs rhs
+    | GCS _,_ -> 1
 
   let pp_v ?(hexa=false) = function
     | NoValue -> "**"
     | Plain v -> Printf.sprintf (if hexa then "0x%x" else "%d") v
     | PteValue p -> pp_pte p
+    | GCS gcs -> pp_gcs ~hexa gcs
 end
 
 module NoPte(A:sig type arch_atom end) = struct
@@ -99,7 +123,7 @@ module NoPte(A:sig type arch_atom end) = struct
     let can_fault _dir _t = false
     let refers_virtual _ = None
     let need_check_fault _ = Code.NoDir
-  end)
+  end)(NoGCS(struct type atom = A.arch_atom end))
 
   let from_pte _ = Warn.user_error "Cannot convert from pte"
   let to_pte _ = Warn.user_error "Cannot convert to pte"
