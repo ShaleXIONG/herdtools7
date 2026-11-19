@@ -63,6 +63,7 @@ module Make
        | Sc,_ -> assert false
        end
    | Atomic _|Mixed _ -> true
+   module GCS = Gcs.No
    let is_ifetch _ = false
    let pp_plain = "P"
 
