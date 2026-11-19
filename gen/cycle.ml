@@ -30,6 +30,7 @@ module type S = sig
   module Value : Value_gen.S with type atom = atom
   module SIMD : Simd.S
   module RMW : Rmw.S with type atom = atom
+  module GCS : Gcs.S
 
   (* TODO can be parametric by dir *)
   type event =
@@ -153,6 +154,7 @@ module Make (O:Config) (E:Edge.S) :
        and type atom = E.atom
        and module Value = E.Value
        and module RMW = E.RMW
+       and module GCS = E.GCS
   = struct
   let do_memtag = Variant_gen.has Variant_gen.MemTag O.variant
   let do_morello = Variant_gen.has Variant_gen.Morello O.variant
@@ -169,6 +171,7 @@ module Make (O:Config) (E:Edge.S) :
   type atom = E.atom
   module Value = E.Value
   module RMW = E.RMW
+  module GCS = E.GCS
 
   type event =
       { loc : loc ; ord : int; tag : int;
@@ -185,6 +188,7 @@ module Make (O:Config) (E:Edge.S) :
         idx : int ;
         check_fault : (Label.t * bool) option;
         check_value : bool option }
+
 
   let pte_default = Value.default_pte "*"
 

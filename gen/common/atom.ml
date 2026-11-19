@@ -19,6 +19,7 @@ module type AtomType = sig
   module Value : Value_gen.S with type atom = atom
   module SIMD : Simd.S
   module RMW : Rmw.S with type atom = atom
+  module GCS : Gcs.S
 end
 
 module type S = sig

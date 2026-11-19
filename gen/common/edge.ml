@@ -181,7 +181,8 @@ and type atom = A.atom
 and module SIMD = A.SIMD
 and module Value = A.Value
 and type value = A.Value.v
-and module RMW = A.RMW = struct
+and module RMW = A.RMW
+and module GCS = A.GCS = struct
   let ()  = ignore (Cfg.naturalsize)
   let do_self = Variant_gen.has Variant_gen.Self Cfg.variant
   let do_mixed = Variant_gen.is_mixed Cfg.variant
@@ -200,6 +201,7 @@ and module RMW = A.RMW = struct
   module Value = A.Value
   module SIMD = A.SIMD
   module RMW = A.RMW
+  module GCS = A.GCS
 
   type value = A.Value.v
 

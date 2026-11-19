@@ -1945,6 +1945,7 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
         | W,PairAccess opt ->
             let init,cs,st = emit_stp (pair_opt_to_st opt) st p init loc e in
             Some (None,init,cs,st)
+        | (R|W),GCSAccess _ -> assert false
         | (R|W),InstrAccess ->
             Warn.fatal "Instr annotation did not create code location %s" (C.debug_evt e)
         | R,PteAccess (Read order) ->
@@ -2481,6 +2482,7 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
                   end) in
               let init,cs,st = S.emit_store_idx st p init loc r2 (Value.to_int e.C.v) is_morello e in
               Some (None,init,pseudo cs0@cs,st)
+          | (R|W),GCSAccess _ -> assert false
           | (R|W),InstrAccess ->
               Warn.fatal "No dependency to code location"
           | W,Atomic (rw,AtomicOrdinary) ->
@@ -2733,6 +2735,7 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
           | Atomic (rw,AtomicSize (sz,o)) ->
               let r,init,cs,st = emit_sta_mixed_reg sz o rw st p init loc r2 in
               Some (Some r,init,cs2@cs,st)
+          | GCSAccess _ -> assert false
           | InstrAccess ->
               Warn.fatal "No Plain Write to label (code location)"
           | ((MorelloAccess `Plain|MixedSizeAccess (`Plain,_)

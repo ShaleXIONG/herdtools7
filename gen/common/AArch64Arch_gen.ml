@@ -284,6 +284,13 @@ type rmw = LrSc | LdOp of atomic_op | StOp of atomic_op | Swp | Cas | AllAmo
      distinguish whether `LDCLR` or `Amo.LdClr` takes effect. *)
   | SafeAmo
 
+module GCS = struct
+  type gcs = Bl | Ret | Push | Pop | Str | SS1 | SS2
+  let rank = function Bl -> 0 | Ret -> 1 | Push -> 2 | Pop -> 3 | Str -> 4 | SS1 -> 5 | SS2 -> 6
+  let compare_gcs g1 g2 = Misc.int_compare (rank g1) (rank g2)
+  let pp_gcs = function Bl -> "Bl" | Ret -> "Ret" | Push -> "Push" | Pop -> "Pop" | Str -> "Str" | SS1 -> "SS1" | SS2 -> "SS2"
+end
+
 module StructuredAtom : sig
   type nonrec access_read = access_read
   type nonrec access_write = access_write
@@ -306,6 +313,7 @@ module StructuredAtom : sig
     | MemoryTagAccess
     | PairAccess of [ld_pair_opt | st_pair_opt]
     | InstrAccess
+    | GCSAccess of GCS.gcs
 
   val plain : t
   val default : t
@@ -362,6 +370,7 @@ end = struct
     | MemoryTagAccess
     | PairAccess of [ld_pair_opt | st_pair_opt]
     | InstrAccess
+    | GCSAccess of GCS.gcs
 
   let plain = OrdinaryAccess `Plain
   let default = Atomic (PP,AtomicOrdinary)
@@ -405,6 +414,7 @@ end = struct
     | PairAccess _ -> 9
     | InstrAccess -> 10
     | ArrayCellAccess _ -> 11
+    | GCSAccess _ -> 12
 
   let access_order = function
     | OrdinaryAccess o|MixedSizeAccess (o,_)|MorelloAccess o -> Some o
@@ -412,7 +422,7 @@ end = struct
     | PteAccess (Read o|ReadHA o) -> Some (o :> access_order)
     | PteAccess (Set (o,_)) -> Some (o :> access_order)
     | Atomic _|MorelloTagAccess|MorelloSealAccess|MemoryTagAccess
-    | NeonAccess _|PairAccess _|InstrAccess -> None
+    | NeonAccess _|PairAccess _|InstrAccess|GCSAccess _ -> None
 
   let compare a1 a2 =
     match Misc.int_compare (access_rank a1) (access_rank a2) with
@@ -428,6 +438,7 @@ end = struct
         | Atomic (rw1,a1),Atomic (rw2,a2) ->
             Misc.pair_compare compare_atom_rw compare_atomic_access
               (rw1,a1) (rw2,a2)
+        | GCSAccess g1,GCSAccess g2 -> GCS.compare_gcs g1 g2
         | PairAccess p1,PairAccess p2 -> compare_pair_opt p1 p2
         | MorelloTagAccess,MorelloTagAccess
         | MorelloSealAccess,MorelloSealAccess
@@ -482,6 +493,7 @@ end = struct
     | NeonAccess n -> SIMD.pp n
     | PairAccess opt -> sprintf "Pa%s" (pp_pair_opt opt)
     | InstrAccess -> "I"
+    | GCSAccess g -> "GCS" ^ GCS.pp_gcs g
 
   let pp_atom_separate = function
     | PteAccess (Set (access_order,fields)) ->
@@ -578,6 +590,9 @@ end = struct
     | PteAccess (Set (`Plain,pte)),R when WPTESet.mem WPTE.HA pte -> true
     | PteAccess (Set _),W -> true
     | InstrAccess,R -> true
+    | GCSAccess (GCS.Bl|GCS.Push|GCS.Str),W -> true
+    | GCSAccess (GCS.Ret|GCS.Pop),R -> true
+    | GCSAccess (GCS.SS1|GCS.SS2),(R|W) -> true
     | (OrdinaryAccess `Plain|MixedSizeAccess (`Plain,_)
       |ArrayCellAccess (`Plain,_)
       |MorelloAccess `Plain),(R|W)
@@ -632,7 +647,7 @@ end = struct
     | PairAccess _ -> Code.Pair
     | InstrAccess -> Code.Instr
     | (OrdinaryAccess _|MixedSizeAccess _|ArrayCellAccess _
-      |MorelloAccess _|Atomic _) -> Code.Ord
+      |MorelloAccess _|Atomic _|GCSAccess _) -> Code.Ord
 
   let merge a1 a2 =
     let open WPTE in
@@ -751,6 +766,7 @@ end = struct
       else fold_pair_access f r in
     let r = if do_memtag then f MemoryTagAccess r else r in
     let r = if do_self then f InstrAccess r else r in
+    let r = if do_shadowstack then List.fold_right (fun g r -> f (GCSAccess g) r) GCS.[Bl;Ret;Push;Pop;Str;SS1;SS2] r else r in
     if do_morello then f MorelloTagAccess (f MorelloSealAccess r) else r
 
 end

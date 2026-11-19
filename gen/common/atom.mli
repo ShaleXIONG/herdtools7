@@ -23,6 +23,7 @@ module type AtomType = sig
   module SIMD : Simd.S
   (* RMW operation *)
   module RMW : Rmw.S with type atom = atom
+  module GCS : Gcs.S
 end
 
 module type S = sig

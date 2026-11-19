@@ -55,6 +55,7 @@ module Make
       | (((Plain|NonTemporal),_),(Dir.W|Dir.R)) -> true
       | ((Atomic,_),Dir.R) -> false
 
+      module GCS = Gcs.No
       let is_ifetch _ = false
 
       let compare_atom = compare
