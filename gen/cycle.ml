@@ -1422,11 +1422,6 @@ let resolve_edges = function
       set_dir c ;
       extract_edges c,c
 
-let make es =
-  let es,c = resolve_edges es in
-  let c,initvals = finish c in
-  es,c,initvals
-
 (*************************)
 (* Gather events by proc *)
 (*************************)
@@ -1497,7 +1492,7 @@ let merge_changes n nss =
 
   let debug_procs nss =  List.iter (fun ns -> eprintf "%s\n" (debug_proc ns)) nss
 
-  let split_procs n =
+  let assign_procs n =
     let n =
       try find_start_proc n
       with Not_found -> Warn.fatal "Cannot split in procs" in
@@ -1522,6 +1517,10 @@ let merge_changes n nss =
         ) ns
       ) in
     num_rec 0 nss ;
+    nss
+
+  let split_procs n =
+    let nss = assign_procs n in
     if
       not O.allow_back &&
       List.exists proc_back nss
@@ -1530,6 +1529,12 @@ let merge_changes n nss =
       eprintf "SPLITTED:\n" ; debug_procs nss
     end ;
     nss
+
+let make es =
+  let es,c = resolve_edges es in
+  ignore (assign_procs c);
+  let c,initvals = finish c in
+  es,c,initvals
 
 (****************************)
 (* Compute coherence orders *)
