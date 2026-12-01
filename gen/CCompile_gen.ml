@@ -75,6 +75,7 @@ module Make(O:Config) : Builder.S
       module C = Cycle.Make(ConfWithSize)(E)(struct
         include A
         let as_global = function Loc loc -> Some loc | Reg _ -> None
+        let gcs_pointer _ = Warn.user_error "C has no GCS pointer register"
       end)
 
       module AR = struct

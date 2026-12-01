@@ -51,6 +51,7 @@ module Make : functor (O:Config) -> functor (C:ArchRun.S) ->
     val cons_int :   C.A.location -> int -> fenv -> fenv
     val cons_vec : C.A.location -> int array -> fenv -> fenv
     val cons_pteval :   C.A.location -> C.C.Value.pte -> fenv -> fenv
+    val cons_gcsval : C.A.location -> C.C.Value.gcs -> fenv -> fenv
     val cons_int_set :  (C.A.location * IntSet.t) -> fenv -> fenv
     val add_int_sets : fenv -> (C.A.location * IntSet.t) list -> fenv
 
@@ -156,6 +157,7 @@ module Make : functor (O:Config) -> functor (C:ArchRun.S) ->
       (loc,VSet.singleton (S vec))::fs
 
     let cons_pteval loc p fs = (loc,VSet.singleton (I(C.C.Value.from_pte p)))::fs
+    let cons_gcsval loc gcs fs = (loc,VSet.singleton (I(C.C.Value.GCS gcs)))::fs
 
     let cons_int_set (l,is) fs = (l,intset2vset is)::fs
 
@@ -180,6 +182,7 @@ module Make : functor (O:Config) -> functor (C:ArchRun.S) ->
             | Code.CapaTag
             | Code.CapaSeal
             | Code.Ord
+            | Code.GCS
             | Code.Instr
             | Code.Pte
               ->
@@ -240,6 +243,7 @@ module Make : functor (O:Config) -> functor (C:ArchRun.S) ->
     | None -> finals
 
     let dump_val = function
+      | I (C.C.Value.GCS gcs) -> C.C.Value.pp_gcs_value ~hexa:O.hexa gcs
       | I i -> C.C.Value.pp_v ~hexa:O.hexa i
       | S s -> s
 
@@ -271,9 +275,10 @@ module Make : functor (O:Config) -> functor (C:ArchRun.S) ->
       match atom with
       | LV (Loc loc, value)
       | LV (Deref (loc,_), value) ->
-        let pp_loc =
-          if looks_like_array value then C.A.pp_location
-          else C.A.pp_location_brk in
+        let pp_loc = match value with
+          | I (C.C.Value.GCS _) -> C.A.pp_location
+          | _ -> if looks_like_array value then C.A.pp_location
+                 else C.A.pp_location_brk in
         begin match Base.Misc.tr_atag (C.A.pp_location loc) with
         | Some s -> sprintf "[tag(%s)]=%s" s (Code.add_tag "" (dump_tag value))
         | None ->

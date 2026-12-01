@@ -44,6 +44,8 @@ module type S = sig
   val extract_value : value -> atom option -> value
   val set_pteval :
     atom option -> Value.pte -> (unit -> string) -> Value.pte
+  val set_gcsval : atom option -> Code.proc -> int -> Value.gcs option -> Value.gcs * int
+  val gcs_initial_offset : atom option -> int option
   val merge_atoms : atom -> atom -> atom option
   val is_ifetch : atom option -> bool
   val atom_to_bank : atom option -> SIMD.atom Code.bank
@@ -227,6 +229,16 @@ and module GCS = A.GCS = struct
   let set_pteval ao p = match ao with
   | None -> fun _ -> p
   | Some a -> A.Value.set_pteval a p
+
+  let set_gcsval ao proc offset gcs = match ao with
+  | None ->
+      begin match gcs with
+      | Some gcs -> gcs,offset
+      | None -> Warn.user_error "GCS value requires an access annotation"
+      end
+  | Some a -> A.Value.set_gcsval a proc offset gcs
+
+  let gcs_initial_offset ao = Option.bind ao A.Value.gcs_initial_offset
 
   let merge_atoms = A.merge_atoms
   let is_ifetch = A.is_ifetch

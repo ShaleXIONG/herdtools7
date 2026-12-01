@@ -593,6 +593,8 @@ let opt_coherence = function
     let lst = Misc.last ns in
     if U.check_here lst then
       match lst.C.evt.C.loc,lst.C.evt.C.bank with
+      | Data _,GCS ->
+          Warn.user_error "GCS local coherence checks are not implemented"
       | Data loc,(Ord|Pair|Instr) ->
          let nxt = lst.C.next.C.evt in
          let bank = nxt.C.bank in
@@ -654,6 +656,7 @@ let opt_coherence = function
   let do_async = Variant_gen.has Variant_gen.Async O.variant
   let do_morello = Variant_gen.has Variant_gen.Morello O.variant
   let do_kvm = Variant_gen.is_kvm O.variant
+  let do_shadowstack = Variant_gen.has Variant_gen.ShadowStack O.variant
 
   let compile_cycle check initial_values cycle =
     if O.debug.Debug_gen.cycle then begin
@@ -672,6 +675,7 @@ let opt_coherence = function
     let coherences = U.compute_cos coherence in
     (* the post condition for checking PTE value *)
     let last_ptes = if do_kvm then C.last_ptes cycle else [] in
+    let last_gcs = if do_shadowstack then C.last_gcs cycle else [] in
     if O.debug.Debug_gen.cycle then
       Printf.eprintf "Last_Ptes: %s\n"
         (String.concat ","
@@ -813,6 +817,10 @@ let opt_coherence = function
           List.fold_left (fun final (loc,pte) ->
               F.cons_pteval (A.Location.Location_global loc) pte final)
             final last_ptes in
+        let final =
+          List.fold_left (fun final (loc,gcs) ->
+              F.cons_gcsval (A.Location.Location_global loc) gcs final)
+            final last_gcs in
         let make_condition faults =
           match O.cond with
           | Unicond ->
@@ -837,6 +845,16 @@ let opt_coherence = function
           loc,value
         ) initial_values in
         let init = A.complete_init O.hexa initial_values init in
+        (* TODO: Add a dedicated shadow-stack type to lib/testType.ml/.mli
+           instead of using A.G to identify shadow-stack declarations. *)
+        let init = StringSet.fold (fun loc init ->
+          let location = A.Location.Location_global loc in
+          let value = match List.assoc_opt location init with
+            | None | Some None | Some (Some (A.S "0")) -> A.G None
+            | Some (Some (A.G _ as value)) -> value
+            | Some (Some _) -> Warn.user_error "GCS location requires a GCS initial value" in
+          (location,Some value)::List.remove_assoc location init
+        ) (C.get_gcs_locations cycle) init in
         (init,code,make_condition faults,type_env,observed_locations),
         (U.compile_prefetch_ios (List.length observer_code) ios,
          U.compile_coms processes)
@@ -851,10 +869,20 @@ let opt_coherence = function
   type state_atom = (A.location * (TestType.t * A.initval))
   type t = state_atom list
 
-  let dump_state_atom state =
-    let is_global = ( function A.Location.Location_global _ -> true | _ -> false ) in
-    MiscParser.dump_state_atom
-      is_global A.pp_location A.pp_initval state
+  let dump_state_atom (loc,(typ,value)) =
+    let is_global = function A.Location.Location_global _ -> true | _ -> false in
+    match loc,value with
+    | A.Location.Location_global _,A.G gcs ->
+        (* NOTE: lib/testType.ml has no dedicated `SS` type, so format it here. *)
+        let size = match gcs with None -> 1 | Some gcs -> C.Value.gcs_size gcs in
+        if size <= 0 then Warn.user_error "Shadow stack must contain at least one entry";
+        let decl = sprintf "SS(%s,%i)" (A.pp_location loc) size in
+        begin match gcs with
+        | None -> decl
+        | Some _ -> sprintf "%s=%s" decl (A.pp_initval value)
+        end
+    | _ -> MiscParser.dump_state_atom
+        is_global A.pp_location A.pp_initval (loc,(typ,value))
 
     (* split the `state_atom list` to `state_atom list list`
        by grouping location for the same procedure *)
@@ -873,9 +901,11 @@ let opt_coherence = function
     let init_type_env_to_states inits env =
       (* annotation the inits list with typing *)
       let type_inits = List.map ( fun (loc, init_opt) ->
-          let typing = match loc with
+          let typing = match loc,init_opt with
+            (* Shadow-stack declarations and sizes are handled by dump_state_atom. *)
+            | A.Location.Location_global _,Some (A.G _) -> TestType.TyDef
             (* NOT add typing information of `pte` to loc *)
-            | A.Location.Location_global l when Misc.is_pte l -> TestType.TyDef
+            | A.Location.Location_global l,_ when Misc.is_pte l -> TestType.TyDef
             | _ -> A.LocMap.find_opt loc env
                     |> Option.map typ_to_testtype
                     |> Option.value ~default:TestType.TyDef in
