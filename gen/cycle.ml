@@ -147,7 +147,14 @@ module type Config = sig
   val variant : Variant_gen.set
 end
 
-module Make (O:Config) (E:Edge.S) :
+module type Arch = sig
+  type location
+  val of_loc : Code.loc -> location
+  val as_global : location -> string option
+  val pp_location : location -> string
+end
+
+module Make (O:Config) (E:Edge.S) (A:Arch with type location = E.Value.location) :
     S with type fence = E.fence
        and type edge = E.edge
        and module SIMD = E.SIMD
@@ -1198,12 +1205,12 @@ let check_cycle c =
               let next_x_ok,final_st = set_values_for_location false init_st ns in
               let vf = (CoSt.get_cell final_st).(0),CoSt.get_pte_value final_st in
               let env = if init_val = 0 then env
-                        else (Code.as_data loc,Value.from_int init_val)::env in
+                        else (A.of_loc loc,Value.from_int init_val)::env in
               (* Add pte initial values when kvm and the value is not default *)
               let env = if (not do_kvm) || is_pte_default loc pte_val then env
-                        else ((Misc.add_pte @@ Code.as_data loc),Value.from_pte pte_val)::env in
+                        else (A.of_loc (Data (Misc.add_pte @@ Code.as_data loc)),Value.from_pte pte_val)::env in
               if next_x_ok then
-                k+8,(next_x,Value.from_int (k+4))::env,(loc,vf)::vs
+                k+8,(A.of_loc (Data next_x),Value.from_int (k+4))::env,(loc,vf)::vs
               else
                 k+4,env,(loc,vf)::vs )
         (* When in kvm mode, using initial value `1, 5, 9, ...,`
@@ -1353,7 +1360,7 @@ let finish n =
     eprintf "INITIAL VALUES: %s\n"
       (String.concat "; "
          (List.map
-            (fun (loc,k) -> sprintf "%s->%s" loc (Value.pp_v k))
+            (fun (loc,k) -> sprintf "%s->%s" (A.pp_location loc) (Value.pp_v k))
             initvals)) ;
     eprintf "WRITE VALUES\n" ;
     debug_cycle stderr start_node
@@ -1677,7 +1684,7 @@ let make es =
 
 
   let get_globals ?(init=[]) m =
-    let init = List.map (fun (loc,_) -> loc) init in
+    let init = List.filter_map (fun (loc,_) -> A.as_global loc) init in
     let code =
       get_rec
         (fun loc k -> match loc with Data loc -> loc::k | Code _ -> k)

@@ -24,8 +24,11 @@ module Make(C:sig val moreedges : bool end) = struct
 include MIPSBase
 module ScopeGen = ScopeGen.NoGen
 
+module Location = ArchExtra_gen.MakeLocation(struct type nonrec reg = reg let pp_reg = pp_reg end)
+
 include MachAtom.Make
     (struct
+      type location = Location.location
       let naturalsize=None
       let endian = endian
       let fullmixed = C.moreedges
@@ -72,6 +75,7 @@ include
       let free_registers = allowed_for_symb
       type arch_atom = atom
       module Value = Value
+      module Location = Location
     end)
     (ArchExtra_gen.NoSpecial)
 end

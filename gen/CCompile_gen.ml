@@ -72,7 +72,10 @@ module Make(O:Config) : Builder.S
         let naturalsize = TypBase.get_size O.typ
       end
 
-      module C = Cycle.Make(ConfWithSize)(E)
+      module C = Cycle.Make(ConfWithSize)(E)(struct
+        include A
+        let as_global = function Loc loc -> Some loc | Reg _ -> None
+      end)
 
       module AR = struct
         module A = A

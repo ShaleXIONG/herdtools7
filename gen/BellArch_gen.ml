@@ -206,7 +206,9 @@ include Atom.NoWide
 
 (* End of atoms *)
 
-module Value = Value_gen.NoPte(struct type arch_atom = atom end)
+module Location = ArchExtra_gen.MakeLocation(struct type nonrec reg = reg let pp_reg = pp_reg end)
+
+module Value = Value_gen.NoPte(struct type arch_atom = atom type location = Location.location end)
 
 (**********)
 (* Fences *)
@@ -269,6 +271,7 @@ include
       let free_registers = allowed_for_symb
       type arch_atom = atom
       module Value = Value
+      module Location = Location
     end)
     (ArchExtra_gen.NoSpecial)
 end

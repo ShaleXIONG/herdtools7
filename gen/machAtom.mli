@@ -18,6 +18,7 @@ open Gen_common
 
 (* Atomicity of events *)
 module type Config = sig
+  type location
   val naturalsize : MachSize.sz option
   val endian : Endian.t
   val fullmixed : bool
@@ -27,5 +28,5 @@ end
 module Make : functor (C:Config) ->
   sig
     type hidden_atom = Atomic | Reserve | Mixed of Mixed.t
-    include Atom.S with type atom = hidden_atom
+    include Atom.S with type atom = hidden_atom and type Value.location = C.location
   end

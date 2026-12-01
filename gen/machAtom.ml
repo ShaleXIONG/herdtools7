@@ -18,6 +18,7 @@ open Gen_common
 
 (* Atomicity of events *)
 module type Config = sig
+  type location
   val naturalsize : MachSize.sz option
   val endian : Endian.t
   val fullmixed : bool
@@ -27,7 +28,7 @@ module Make(C:Config) = struct
 
   type hidden_atom = Atomic | Reserve | Mixed of Mixed.t
   type atom = hidden_atom
-  module Value = Value_gen.NoPte(struct type arch_atom = atom end)
+  module Value = Value_gen.NoPte(struct type arch_atom = atom type location = C.location end)
 
   module MixedImpl = Mixed.Make(C)(Value)
 
