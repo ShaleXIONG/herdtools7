@@ -36,8 +36,11 @@ module Make(C:Config)  =
     include PPCBase
     module ScopeGen = ScopeGen.NoGen
 
+    module Location = ArchExtra_gen.MakeLocation(struct type nonrec reg = reg let pp_reg = pp_reg end)
+
     include MachAtom.Make
         (struct
+      type location = Location.location
           let naturalsize = Some C.naturalsize
           let endian = endian
           let fullmixed = C.moreedges
@@ -107,6 +110,7 @@ module Make(C:Config)  =
           let free_registers = allowed_for_symb
           type arch_atom = atom
           module Value = Value
+          module Location = Location
         end)
         (ArchExtra_gen.NoSpecial)
   end

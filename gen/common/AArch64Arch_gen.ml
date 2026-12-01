@@ -811,6 +811,8 @@ module GCSValue = struct
 
 end
 
+module Location = ArchExtra_gen.MakeLocation(struct type nonrec reg = reg let pp_reg = pp_reg end)
+
 module Value = struct
 
   include Value_gen.Make(struct
@@ -983,7 +985,7 @@ module Value = struct
       else None
 
     let refers_virtual p = OutputAddress.refers_virtual p.AArch64PteVal.oa
-  end)(GCSValue)
+  end)(GCSValue)(Location)
 
   let from_pte p = PteValue p
   let to_pte = function
@@ -1316,6 +1318,7 @@ include
 
       type arch_atom = atom
       module Value = Value
+      module Location = Location
     end)
     (struct
       type special = reg

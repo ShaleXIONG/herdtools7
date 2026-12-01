@@ -69,8 +69,6 @@ let atom_to_bank _ = Code.Ord
 
 include Atom.NoWide
 
-module Value = Value_gen.NoPte(struct type arch_atom = atom end)
-
 (* Fences, to be completed *)
 
 type fence = MemOrder.t
@@ -112,6 +110,8 @@ let dump_reg r = sprintf "r%i" r.id
 type location =
   | Loc of string
   | Reg of Code.proc * arch_reg
+
+module Value = Value_gen.NoPte(struct type arch_atom = atom type nonrec location = location end)
 
 let dump_loc = function
   | Loc loc -> loc

@@ -17,6 +17,32 @@
 open Printf
 module Misc = Base.Misc
 
+module MakeLocation(I:sig type reg val pp_reg : reg -> string end) =
+  Base.Location.Make(
+    struct
+      type arch_reg = I.reg
+      let pp_reg = I.pp_reg
+      let reg_compare = compare
+
+      type arch_global = string
+      let pp_global loc =
+        match Misc.tr_pte loc with
+        | Some s -> Misc.pp_pte s
+        | None -> loc
+      let global_compare lhs rhs =
+        (* Order `x` > `tag(x)` > `pte(x)` > `y`.
+         The helper function extract the actual location, and
+         the bank of the location, i.e. Tag, Pte or Ord. The bank
+         is used to order when actual location is the same. *)
+        let get_actual_location_bank loc =
+          match Misc.tr_atag loc with
+          | Some x -> x,Code.Tag
+          | None -> match Misc.tr_pte loc with
+              | Some x -> x,Code.Pte
+              | None -> loc,Code.Ord in
+        compare (get_actual_location_bank lhs) (get_actual_location_bank rhs)
+    end)
+
 module type Base = sig
   type arch_reg
   type arch_atom
@@ -25,7 +51,8 @@ module type Base = sig
   val pp_reg : arch_reg -> string
   val free_registers : arch_reg list
 
-  module Value:Value_gen.S with type atom = arch_atom
+  module Location : Base.Location.S with type loc_reg = arch_reg and type loc_global = string
+  module Value:Value_gen.S with type atom = arch_atom and type location = Location.location
 end
 
 module type Special = sig
@@ -52,8 +79,8 @@ module type S = sig
   type arch_atom
   type arch_reg
 
-  module Value : Value_gen.S with type atom = arch_atom
   module Location : Base.Location.S with type loc_reg = arch_reg and type loc_global = string
+  module Value : Value_gen.S with type atom = arch_atom and type location = Location.location
 
 (* Locations *)
   type location = Location.location
@@ -129,6 +156,7 @@ and type special = Special.special
 and type special2 = Special.special2
 and type special3 = Special.special3
 and type arch_atom = I.arch_atom
+and module Location := I.Location
 and module Value := I.Value
 = struct
   type arch_reg = I.arch_reg
@@ -139,30 +167,7 @@ and module Value := I.Value
     | Some s -> Misc.pp_pte s
     | None -> loc
 
-  module Location = Base.Location.Make(
-    struct
-      type arch_reg = I.arch_reg
-      let pp_reg = I.pp_reg
-      let reg_compare = compare
-
-      type arch_global = string
-      let pp_global loc =
-        if Misc.tr_pte loc <> None then
-          sprintf "%s" (pp_symbol loc)
-        else loc
-      let global_compare lhs rhs =
-        (* Order `x` > `tag(x)` > `pte(x)` > `y`.
-         The helper function extract the actual location, and
-         the bank of the location, i.e. Tag, Pte or Ord. The bank
-         is used to order when actual location is the same. *)
-        let get_actual_location_bank loc =
-          match Misc.tr_atag loc with
-          | Some x -> x,Code.Tag
-          | None -> match Misc.tr_pte loc with
-              | Some x -> x,Code.Pte
-              | None -> loc,Code.Ord in
-        compare (get_actual_location_bank lhs) (get_actual_location_bank rhs)
-    end)
+  module Location = I.Location
 
   type location = Location.location
 
@@ -230,11 +235,11 @@ and module Value := I.Value
     let i =
       (* Add the locs `loc` and values `v` inside `iv` to `i` *)
       List.fold_left
-        (fun env (loc,v) ->
-          if Misc.is_pte loc then (Location.Location_global loc,Some (P (Value.to_pte v)))::env
-          (* Do not include if the value is default zero *)
-          else if Value.to_int v = 0 then env
-          else (Location.Location_global loc,Some (S (Value.pp_v ~hexa:hexa v)))::env
+        (fun env (loc,v) -> match loc with
+          | Location.Location_global s when Misc.is_pte s ->
+              (loc,Some (P (Value.to_pte v)))::env
+          | Location.Location_global _ when v = Value.from_int 0 -> env
+          | _ -> (loc,Some (S (Value.pp_v ~hexa v)))::env
         ) i iv in
     let already_here =
       List.fold_left

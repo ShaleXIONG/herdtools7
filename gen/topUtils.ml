@@ -59,10 +59,7 @@ module Make : functor (O:Config) -> functor (C:ArchRun.S) ->
     open Code
     open Dir
 
-    let pp_v v =
-      let v = C.C.Value.to_int v in
-      if O.hexa then sprintf "0x%x" v
-      else sprintf "%i" v
+    let pp_v v = C.C.Value.pp_v ~hexa:O.hexa v
 
     let pp_cell t = match Array.length t with
       | 0 -> ""

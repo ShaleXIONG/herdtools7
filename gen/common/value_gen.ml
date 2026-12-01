@@ -58,7 +58,8 @@ module type S = sig
   include PteType
   include GCSType with type atom := atom
   type v = NoValue | Plain of int | PteValue of pte | GCS of gcs
-  type env = (string * v) list
+  type location
+  type env = (location * v) list
   val pp_v : ?hexa:bool -> v -> string
   val no_value : v
   val to_int : v -> int
@@ -70,12 +71,13 @@ end
 
 (* Default implement for many functions in signature `S`
    use it by `include Make(...)` *)
-module Make(P:PteType)(G:GCSType with type atom = P.atom) = struct
+module Make(P:PteType)(G:GCSType with type atom = P.atom)(L:sig type location end) = struct
 
   include P
   include (G : GCSType with type atom := atom and type gcs = G.gcs)
   type v = NoValue | Plain of int | PteValue of pte | GCS of gcs
-  type env = (string * v) list
+  type location = L.location
+  type env = (location * v) list
 
   let no_value = NoValue
   let to_int = function
@@ -110,7 +112,7 @@ module Make(P:PteType)(G:GCSType with type atom = P.atom) = struct
     | GCS gcs -> pp_gcs ~hexa gcs
 end
 
-module NoPte(A:sig type arch_atom end) = struct
+module NoPte(A:sig type arch_atom type location end) = struct
   include Make(struct
     type atom = A.arch_atom
     type pte = string
@@ -123,7 +125,7 @@ module NoPte(A:sig type arch_atom end) = struct
     let can_fault _dir _t = false
     let refers_virtual _ = None
     let need_check_fault _ = Code.NoDir
-  end)(NoGCS(struct type atom = A.arch_atom end))
+  end)(NoGCS(struct type atom = A.arch_atom end))(A)
 
   let from_pte _ = Warn.user_error "Cannot convert from pte"
   let to_pte _ = Warn.user_error "Cannot convert to pte"

@@ -27,8 +27,11 @@ include ARMBase
 module ScopeGen = ScopeGen.NoGen
 
 
+module Location = ArchExtra_gen.MakeLocation(struct type nonrec reg = reg let pp_reg = pp_reg end)
+
 include MachAtom.Make
     (struct
+      type location = Location.location
       let naturalsize=None
       let endian = endian
       let fullmixed = C.moreedges
@@ -93,6 +96,7 @@ let pp_dp = function
       let free_registers = allowed_for_symb
       type arch_atom = atom
       module Value = Value
+      module Location = Location
     end)
     (ArchExtra_gen.NoSpecial)
 

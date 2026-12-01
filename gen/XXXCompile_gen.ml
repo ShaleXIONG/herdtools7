@@ -80,7 +80,10 @@ module Make(C:Config)(A:Arch_gen.S) = struct
     include C
     let naturalsize = TypBase.get_size C.typ
   end
-  module C = Cycle.Make(Conf)(E)
+  module C = Cycle.Make(Conf)(E)(struct
+    include A
+    let as_global = Location.global
+  end)
 
   let kbig = 128
 

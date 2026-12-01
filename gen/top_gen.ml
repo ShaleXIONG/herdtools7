@@ -827,7 +827,16 @@ let opt_coherence = function
           match O.cond with
           | Unicond | Cycle -> []
           | Observe -> F.location_list final faults in
-        let init = if do_kvm then A.complete_init O.hexa initial_values init else init in
+        (* Observer threads precede cycle threads, so shift register initialisers by their count. *)
+        (* TODO: Append observer threads after cycle threads instead. *)
+        let initial_values = List.map (fun (loc,value) ->
+          let loc = match loc with
+            | A.Location.Location_reg (proc,reg) ->
+                A.Location.Location_reg (proc+List.length observer_code,reg)
+            | A.Location.Location_global _ -> loc in
+          loc,value
+        ) initial_values in
+        let init = A.complete_init O.hexa initial_values init in
         (init,code,make_condition faults,type_env,observed_locations),
         (U.compile_prefetch_ios (List.length observer_code) ios,
          U.compile_coms processes)

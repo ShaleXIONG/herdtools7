@@ -21,8 +21,9 @@ module type S =
     include ArchBase.S
     module ScopeGen:ScopeGen.S
     include Fence.S
-    include Atom.S
+    module Location : Base.Location.S with type loc_reg = reg and type loc_global = string
+    include Atom.S with type Value.location = Location.location
     (* Value is `included` from `Atom.S` *)
     include ArchExtra_gen.S with type arch_reg = reg
-      and type arch_atom = atom and module Value := Value
+      and type arch_atom = atom and module Location := Location and module Value := Value
   end
