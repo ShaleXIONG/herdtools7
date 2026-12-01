@@ -107,6 +107,7 @@ module type S = sig
   val get_wide : node -> int StringMap.t
 (* Extract pair accesses from cycle. *)
   val get_pair : node -> StringSet.t
+  val get_gcs_locations : node -> StringSet.t
 
 (* Re-extract edges out of cycle *)
   val extract_edges : node -> edge list
@@ -128,6 +129,7 @@ module type S = sig
 
 (* Return last pteval in pte accesses coherence *)
   val last_ptes : node -> (string * Value.pte) list
+  val last_gcs : node -> (string * Value.gcs) list
 
 (* All locations *)
   val get_globals : ?init:Value.env -> node -> string list
@@ -152,6 +154,7 @@ module type Arch = sig
   val of_loc : Code.loc -> location
   val as_global : location -> string option
   val pp_location : location -> string
+  val gcs_pointer : Code.proc -> location
 end
 
 module Make (O:Config) (E:Edge.S) (A:Arch with type location = E.Value.location) :
@@ -491,6 +494,13 @@ let find_non_pseudo_prev m = find_edge_prev non_pseudo m
         | None -> k)
       m StringSet.empty
 
+  let get_gcs_locations m =
+    fold
+      (fun n locs -> match n.evt.loc,n.evt.bank with
+        | Data loc,GCS -> StringSet.add loc locs
+        | _ -> locs)
+      m StringSet.empty
+
 (* Add events in nodes *)
 
 module Env = Map.Make(String)
@@ -527,6 +537,40 @@ let int_com e = match e.E.edge with
   | _ -> false
 
 
+module GcsPtr = struct
+  (* Track the variable and array index; the offset is usually zero. *)
+  type t = (Code.loc * int) array
+
+  let pp chan gcs_ptrs =
+    Array.iteri (fun proc (loc,offset) ->
+      if not (Code.loc_eq loc Code.loc_none) then
+        fprintf chan "GCS POINTER %s -> %s%+i\n" (Code.pp_proc proc) (Code.pp_loc loc) offset
+    ) gcs_ptrs
+
+  let get proc gcs_ptrs = gcs_ptrs.(proc)
+  let set proc (loc,offset) gcs_ptrs =
+    let previous,_ = get proc gcs_ptrs in
+    if not (Code.loc_eq previous Code.loc_none || Code.loc_eq previous loc) then
+      Warn.user_error "Conflicting GCS pointer locations for %s: %s and %s"
+        (Code.pp_proc proc) (Code.pp_loc previous) (Code.pp_loc loc);
+    gcs_ptrs.(proc) <- loc,offset
+
+  let create n : t * Value.env =
+    let nprocs = 1 + fold (fun n k -> max n.evt.proc k) n 0 in
+    let gcs_ptrs = Array.make nprocs (Code.loc_none,0) in
+    iter (fun n -> match E.gcs_initial_offset n.evt.atom with
+      | Some offset -> set n.evt.proc (n.evt.loc,offset) gcs_ptrs
+      | None -> ()
+    ) n;
+    let init = Array.to_list gcs_ptrs
+      (* TODO filter_mapi in ocaml 5.5 *)
+      |> List.mapi (fun proc (loc,offset) -> proc,loc,offset)
+      |> List.filter_map (fun (proc,loc,offset) ->
+        if Code.loc_eq loc Code.loc_none then None
+        else Some (A.gcs_pointer proc,Value.Address (Code.as_data loc,Some offset))) in
+    gcs_ptrs,init
+end
+
 (* Coherence definition *)
 
 module CoSt = struct
@@ -562,6 +606,7 @@ module CoSt = struct
     { st with map=M.add b v st.map; }
 
   let get_cell st = st.co_cell
+  let set_cell st co_cell = { st with co_cell; }
 
   (* Assume node `n` is a memory store event,
      assign a written value to `n`*)
@@ -939,7 +984,7 @@ let check_cycle c =
   let exist_plain_value_write ns =
       List.exists
       ( fun n -> match n.evt.bank,n.evt.dir with
-      |(Ord|Tag|CapaTag|CapaSeal|VecReg _|Pair|Instr),Some W -> true
+      |(Ord|Tag|CapaTag|CapaSeal|VecReg _|Pair|Instr|GCS),Some W -> true
       |_ -> false ) ns
 
   let exist_fault_related_write ns =
@@ -991,7 +1036,7 @@ let check_cycle c =
 
   (* `set_values_for_location` returns true when variable next_x has been used
      and should thus be initialised *)
-  let set_values_for_location next_x_ok st nss =
+  let set_values_for_location gcs next_x_ok st nss =
     List.fold_left ( fun (next_x_ok, st) n ->
     (* Update the `cell` in `st` if there is a `.store *)
       let st = if n.store == nil then st else set_write_val_ord st n.store in
@@ -1030,8 +1075,22 @@ let check_cycle c =
       let fault_update_without_rmw st =
         if n.evt.rmw then n.evt.check_fault,st else CoSt.fault_update st W in
       match n.evt.loc,n.evt.dir,bank with
+      | Code _,Some (R|W),GCS ->
+        Warn.user_error "GCS access requires a data location"
       | Data _,Some W,Instr ->
         Warn.fatal "instruction annotation on a data location is not possible"
+      | Data _,Some W,GCS ->
+        let gcs_val = match cell.(0) with
+          | Value.GCS gcs -> Some gcs
+          | _ -> None in
+        let _,offset = GcsPtr.get n.evt.proc gcs in
+        let gcs_val,offset = E.set_gcsval n.evt.atom n.evt.proc offset gcs_val in
+        GcsPtr.set n.evt.proc (n.evt.loc,offset) gcs;
+        let v = Value.GCS gcs_val in
+        let cell = Array.copy cell in
+        cell.(0) <- v;
+        n.evt <- { n.evt with v; cell; check_value; };
+        (next_x_ok, CoSt.set_cell st cell)
       | Data _,Some W,Ord ->
         let st = set_write_val_ord st n in
         let check_fault, st =
@@ -1120,6 +1179,8 @@ let check_cycle c =
       | Code _,Some W,_ ->
         n.evt <- { n.evt with check_value; } ;
         (next_x_ok, st)
+      | Data _,Some R,GCS ->
+        Warn.user_error "GCS read value assignment is not implemented"
       | _,Some R,(Ord|Instr) ->
         let st = CoSt.implicit_pte_update st R in
         set_read_individual_v n cell check_value;
@@ -1177,7 +1238,7 @@ let check_cycle c =
       ) (* END of the function applying to `fold_left` *) (next_x_ok, st) nss
   (* END of set_values_for_location *)
 
-  let set_values_for_locations nss =
+  let set_values_for_locations gcs nss =
     (* `initptes` contains the initial pte values, if they are non-default *)
     let _,initvals,vs =
       List.fold_left
@@ -1202,7 +1263,7 @@ let check_cycle c =
                     StringSet.union acc (E.get_machine_feature n.edge)
                   ) StringSet.empty ns in
               let init_st = CoSt.create init_val sz pte_val check_value check_fault machine_feature in
-              let next_x_ok,final_st = set_values_for_location false init_st ns in
+              let next_x_ok,final_st = set_values_for_location gcs false init_st ns in
               let vf = (CoSt.get_cell final_st).(0),CoSt.get_pte_value final_st in
               let env = if init_val = 0 then env
                         else (A.of_loc loc,Value.from_int init_val)::env in
@@ -1250,8 +1311,10 @@ let check_cycle c =
         with Not_found -> Warn.fatal "cannot set write values" in
         start_node,split_one_loc start_node
       | Exit -> Warn.fatal "cannot set write values" in
-    let initvals,vs = set_values_for_locations nss in
-    start_node,nss,initvals,vs
+    let gcs,gcs_init = GcsPtr.create n in
+    let initvals,vs = set_values_for_locations gcs nss in
+    if O.debug.Debug_gen.cycle then GcsPtr.pp stderr gcs;
+    start_node,nss,initvals@gcs_init,vs
 
 (* Loop over every node and set the expected value from the previous node *)
 let set_dep_v nss =
@@ -1582,7 +1645,7 @@ let make es =
   let get_ord_writes =
     let open Code in
     do_get_writes (* Not so sure about capacity here... *)
-      (function Ord|Tag|VecReg _|Pair|Instr -> true | CapaTag|CapaSeal|Pte -> false)
+      (function Ord|Tag|VecReg _|Pair|Instr -> true | CapaTag|CapaSeal|Pte|GCS -> false)
 
   let get_pte_writes =
     do_get_writes (function Code.Pte -> true | _ -> false)
@@ -1670,6 +1733,8 @@ let make es =
               (Misc.add_pte (Code.as_data loc),p)::k)
           r []
     | None ->  []
+
+  let last_gcs _ = []
 
 (* Get all shared locations/labels *)
 

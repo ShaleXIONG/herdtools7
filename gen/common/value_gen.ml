@@ -39,25 +39,29 @@ end
 module type GCSType = sig
   type atom
   type gcs
-  val default_gcs : gcs
   val pp_gcs : hexa:bool -> gcs -> string
+  val pp_gcs_value : hexa:bool -> gcs -> string
   val gcs_compare : gcs -> gcs -> int
-  val set_gcsval : atom -> Code.proc -> gcs -> gcs
+  val gcs_size : gcs -> int
+  val set_gcsval : atom -> Code.proc -> int -> gcs option -> gcs * int
+  val gcs_initial_offset : atom -> int option
 end
 
 module NoGCS(A:sig type atom end) = struct
   type atom = A.atom
   type gcs = unit
-  let default_gcs = ()
   let pp_gcs ~hexa:_ _ = "[nogcs]"
+  let pp_gcs_value = pp_gcs
   let gcs_compare _ _ = 0
-  let set_gcsval _ _ gcs = gcs
+  let gcs_size _ = 0
+  let set_gcsval _ _ offset _ = (),offset
+  let gcs_initial_offset _ = None
 end
 
 module type S = sig
   include PteType
   include GCSType with type atom := atom
-  type v = NoValue | Plain of int | PteValue of pte | GCS of gcs
+  type v = NoValue | Plain of int | PteValue of pte | GCS of gcs | Address of string * int option
   type location
   type env = (location * v) list
   val pp_v : ?hexa:bool -> v -> string
@@ -75,7 +79,7 @@ module Make(P:PteType)(G:GCSType with type atom = P.atom)(L:sig type location en
 
   include P
   include (G : GCSType with type atom := atom and type gcs = G.gcs)
-  type v = NoValue | Plain of int | PteValue of pte | GCS of gcs
+  type v = NoValue | Plain of int | PteValue of pte | GCS of gcs | Address of string * int option
   type location = L.location
   type env = (location * v) list
 
@@ -100,16 +104,23 @@ module Make(P:PteType)(G:GCSType with type atom = P.atom)(L:sig type location en
     | Plain _, NoValue -> 1
     | Plain _, _ -> -1
     | PteValue lhs, PteValue rhs -> pte_compare lhs rhs
-    | PteValue _, GCS _ -> -1
+    | PteValue _, (GCS _|Address _) -> -1
     | PteValue _, _ -> 1
     | GCS lhs,GCS rhs -> gcs_compare lhs rhs
+    | GCS _,Address _ -> -1
     | GCS _,_ -> 1
+    | Address (loc1,offset1),Address (loc2,offset2) ->
+        Base.Misc.pair_compare String.compare (Option.compare Base.Misc.int_compare)
+          (loc1,offset1) (loc2,offset2)
+    | Address _,_ -> 1
 
   let pp_v ?(hexa=false) = function
     | NoValue -> "**"
     | Plain v -> Printf.sprintf (if hexa then "0x%x" else "%d") v
     | PteValue p -> pp_pte p
     | GCS gcs -> pp_gcs ~hexa gcs
+    | Address (loc,None) -> Printf.sprintf "&%s" loc
+    | Address (loc,Some index) -> Printf.sprintf "&%s[%i]" loc index
 end
 
 module NoPte(A:sig type arch_atom type location end) = struct

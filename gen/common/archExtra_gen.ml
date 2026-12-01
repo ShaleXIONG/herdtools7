@@ -96,7 +96,7 @@ module type S = sig
   module LocMap : MyMap.S with type key = location
 
 (* Initial states *)
-  type initval = S of string | P of Value.pte
+  type initval = S of string | P of Value.pte | G of Value.gcs option
   val pp_initval : initval -> string
   val initval_eq : initval -> initval -> bool
 
@@ -191,16 +191,21 @@ and module Value := I.Value
   let of_reg p r = Location.Location_reg (p,r)
 
   (* - S of a plain value, a pte_* address or a phy_* address
-     - P of a PteVal *)
-  type initval = S of string | P of Value.pte
+     - P of a PteVal
+     - G of an optional GCS value *)
+  type initval = S of string | P of Value.pte | G of Value.gcs option
   let pp_initval = function
     | S v ->  pp_symbol v
     | P p -> Value.pp_pte p
+    | G None -> ""
+    | G (Some gcs) -> Value.pp_gcs ~hexa:false gcs
 
   let initval_eq v1 v2 = match v1,v2 with
   | S s1,S s2 -> Misc.string_eq s1 s2
   | P p1,P p2 -> Value.pte_compare p1 p2 = 0
-  | (S _,P _)|(P _,S _) -> false
+  | G None,G None -> true
+  | G (Some g1),G (Some g2) -> Value.gcs_compare g1 g2 = 0
+  | (S _|P _|G _),_ -> false
 
   type init = (location * initval option) list
 
@@ -268,6 +273,7 @@ and module Value := I.Value
           | Some (S s) -> add_some (refers_virtual s) k
           (* Add the associated physical address in a pteval `p` into `k` *)
           | Some (P p) -> add_some (Value.refers_virtual p) k
+          | Some (G _) -> k
           | None -> k in
           k)
         StringSet.empty i in

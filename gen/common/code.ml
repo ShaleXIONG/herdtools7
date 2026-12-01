@@ -188,7 +188,7 @@ type info = (string * string) list
 let plain = "Na"
 
 (* Memory Space *)
-type 'a bank = Ord | Tag | CapaTag | CapaSeal | Pte | VecReg of 'a | Pair | Instr
+type 'a bank = Ord | Tag | CapaTag | CapaSeal | Pte | VecReg of 'a | Pair | Instr | GCS
 
 let pp_bank = function
   | Ord -> "Ord"
@@ -199,6 +199,7 @@ let pp_bank = function
   | VecReg _ -> "VecReg"
   | Pair -> "Pair"
   | Instr -> "Instr"
+  | GCS -> "GCS"
 
 let add_tag s t = Base.Misc.pp_tagged s t
 

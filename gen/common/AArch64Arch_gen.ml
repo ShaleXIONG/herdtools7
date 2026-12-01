@@ -646,8 +646,9 @@ end = struct
     | NeonAccess n -> Code.VecReg n
     | PairAccess _ -> Code.Pair
     | InstrAccess -> Code.Instr
+    | GCSAccess _ -> Code.GCS
     | (OrdinaryAccess _|MixedSizeAccess _|ArrayCellAccess _
-      |MorelloAccess _|Atomic _|GCSAccess _) -> Code.Ord
+      |MorelloAccess _|Atomic _) -> Code.Ord
 
   let merge a1 a2 =
     let open WPTE in
@@ -789,8 +790,7 @@ end
 
   type gcs_entry = GCSValue of int | GCSLabel of Code.proc * Label.t | GCSCap of Code.loc * GCSCapState.t
   type gcs = gcs_entry array
-
-  let default_gcs = [||]
+  let gcs_size = Array.length
 
   let compare_gcs_entry lhs rhs =
       match lhs,rhs with
@@ -806,13 +806,36 @@ end
 
   let gcs_compare lhs rhs = Array.compare compare_gcs_entry lhs rhs
 
-  let set_gcsval _ _ _ = Warn.user_error "GCS value updates are not implemented"
+  let set_gcsval a proc offset gcs =
+    if offset < 0 then Warn.user_error "GCS pointer is outside the stack";
+    let gcs = match gcs with
+      | None -> Array.make offset (GCSValue 0)
+      | Some gcs ->
+          if offset > Array.length gcs then Warn.user_error "GCS pointer is outside the stack";
+          Array.copy gcs in
+    match a with
+    | StructuredAtom.GCSAccess GCS.Bl ->
+        if offset <= 0 then Warn.user_error "BL requires space below the GCS pointer";
+        let offset = offset - 1 in
+        gcs.(offset) <- GCSLabel (proc,Label.next_label "GCS");
+        gcs,offset
+    | StructuredAtom.GCSAccess (GCS.Push|GCS.Str|GCS.SS1|GCS.SS2) ->
+        Warn.user_error "GCS value updates are not implemented"
+    | _ -> Warn.user_error "Atom is not a GCS write"
+
+  let gcs_initial_offset = function
+    | StructuredAtom.GCSAccess GCS.Bl -> Some 1
+    | _ -> None
 
   let pp_gcs_entry ~hexa = function
     | GCSValue v -> Printf.sprintf (if hexa then "0x%x" else "%d") v
     | GCSLabel (proc,lab) -> Printf.sprintf "label:\"%s:%s\"" (Code.pp_proc proc) (Label.pp lab)
     | GCSCap (loc,state) -> Printf.sprintf "SSCap(%s,%s)" (Code.pp_loc loc) (GCSCapState.pp state)
 
+
+  let pp_gcs_value ~hexa = function
+    | [|v|] -> pp_gcs_entry ~hexa v
+    | _ -> Warn.user_error "GCS access requires a single-entry value"
 
   let pp_gcs ~hexa es =
     Printf.sprintf "ssval_t: {%s}"

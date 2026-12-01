@@ -83,6 +83,9 @@ module Make(C:Config)(A:Arch_gen.S) = struct
   module C = Cycle.Make(Conf)(E)(struct
     include A
     let as_global = Location.global
+    let gcs_pointer proc = match parse_reg "GCSPR_EL1" with
+      | Some reg -> of_reg proc reg
+      | None -> Warn.user_error "Architecture has no GCS pointer register"
   end)
 
   let kbig = 128

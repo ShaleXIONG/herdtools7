@@ -1706,6 +1706,8 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
         let r,init,cs,st = emit_load_mixed naturalsize 0 st p init loc in
         let st = A.add_type (A.of_reg p r) Cfg.typ st in
         r,init,cs,st
+    | Code.GCS ->
+        fun _ _ _ _ -> Warn.user_error "GCS observers are not implemented"
     | Code.Pte->
         fun st p init loc ->
           let r,init,cs,st =
@@ -1794,6 +1796,11 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
       in
       do_rec cs
 
+    let gcs_label p e = match e.C.v with
+      | Value.GCS [|GCSValue.GCSLabel (proc,lab)|] when proc = p -> lab
+      | Value.GCS [|GCSValue.GCSLabel _|] -> Warn.user_error "GCS branch target belongs to another process"
+      | _ -> Warn.user_error "GCS branch requires a label-valued event"
+
     let emit_access st p init e =
     let structured_atom = e.C.atom in
     let open WPTE in
@@ -1826,7 +1833,9 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
 *)
         let ordinary_access = match d,structured_atom with
         | R,OrdinaryAccess `Plain ->
-            let r,init,cs,st = LDR.emit_load st p init loc in
+            let r,init,cs,st = match e.C.v with
+              | Value.GCS _ -> LDR.emit_load_var MachSize.Quad st p init loc
+              | _ -> LDR.emit_load st p init loc in
             Some (Some r,init,cs,st)
         | R,OrdinaryAccess `Acquire ->
             let r,init,cs,st = LDAR.emit_load st p init loc in
@@ -1945,6 +1954,9 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
         | W,PairAccess opt ->
             let init,cs,st = emit_stp (pair_opt_to_st opt) st p init loc e in
             Some (None,init,cs,st)
+        | W,GCSAccess GCS.Bl ->
+            let lab = gcs_label p e in
+            Some (None,init,[Instruction (I_BL (BranchTarget.Lbl lab));Label (lab,Nop)],st)
         | (R|W),GCSAccess _ -> assert false
         | (R|W),InstrAccess ->
             Warn.fatal "Instr annotation did not create code location %s" (C.debug_evt e)
