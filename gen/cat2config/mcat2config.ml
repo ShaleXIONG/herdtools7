@@ -208,11 +208,8 @@ let run ~(opts : Opts.t) (tree : AST.ins list) =
                in
                Format.printf "(%s)@.  %a@." var Ir.pp_rel_nf compressed);
             let translated =
-              nfs
-              |> List.map (fun (nf, ast_e) ->
-                  let relaxs = Translation.translate ~binding:var nf in
-                  (relaxs, ast_e))
-            in
+              List.map (fun (nf,ast_e) ->
+                (Translation.translate ~binding:var nf,ast_e)) nfs in
             Some (var, translated))
   in
   if opts.conf then

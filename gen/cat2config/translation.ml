@@ -212,6 +212,17 @@ let apply_prim_set : partial_effect -> prim_set -> partial_effect option =
 let build_effect : partial_effect -> prim_set list -> partial_effect option =
   UList.fold_left_opt apply_prim_set
 
+let build_event =
+  List.fold_left
+    (fun event -> function
+      | Ir.Event next ->
+          Some
+            (match event with
+            | None -> next
+            | Some event -> Ir.merge_events event next)
+      | _ -> event)
+    None
+
 let build_tedges : prim_rel -> tedge list = function
   | Prim "po" -> [ mk_macro "Po" ]
   | Prim "fr" -> [ mk_macro "Fr" ]
@@ -282,8 +293,22 @@ let implied_constraints (l : prim_rel list) :
        (fun (x, y, z) (x', y', z') -> (x @ x', y @ y', z @ z'))
        ([], [], [])
 
-type relax_item = Concrete of E.edge | Macro of string
+type relax_item = Concrete of E.edge | Macro of string [@@warning "-37"]
+
+(* [relax] is the final factored form consumed by the pretty-printer. *)
 type relax = (string, relax_item) Ast.t
+
+(* Predicate ASTs remain opaque while plain edges pass through the concrete,
+   prune, and refold stages. *)
+type 'edge predicate_edge = Plain of 'edge | Predicate of relax [@@warning "-37"]
+
+(* [concrete_relax] contains only concrete plain edges and is the input to
+   pruning and macro refolding. *)
+type concrete_relax = E.edge predicate_edge list
+
+(* [macro_relax] is macro-capable: its plain edges have been wrapped as
+   [Concrete] and may subsequently be replaced with [Macro] leaves. *)
+
 
 let concat_relax (relaxs : relax list) : relax =
   let items =
@@ -305,15 +330,97 @@ let concat_relax (relaxs : relax list) : relax =
 
 (* For example, wrapping `Macro "Po"` with `L` and `A` produces the
    relaxation `[L,Po,A]`. *)
+let annotation atom = E.{ edge = Id; a1 = Some atom; a2 = Some atom }
+
 let split_annotations item left right =
-  let annotation atom =
-    Concrete E.{ edge = Id; a1 = Some atom; a2 = Some atom }
-  in
   let annotations = function None -> [] | Some atom -> [ annotation atom ] in
   annotations left @ [ item ] @ annotations right
 
-let try_match_edge (left : prim_set list) (core : seq_item list)
-    (right : prim_set list) : relax list option =
+let make_explicit_relax left_atom right_atom insert edges =
+  let edges =
+    match edges with
+    | [] -> []
+    | first :: rest -> split_annotations first left_atom None @ rest
+  in
+  let edges =
+    match List.rev edges with
+    | [] -> []
+    | last :: rest -> List.rev rest @ split_annotations last None right_atom
+  in
+  let edges =
+    match insert with
+    | None -> edges
+    | Some insert -> edges @ [ E.plain_edge (Insert insert) ]
+  in
+  List.map (fun edge -> Plain edge) edges
+
+let event_access_direction = function
+  | Ir.Any direction
+  | Plain (Direction direction)
+  | TTD direction
+  | Tag direction
+  | Instr direction ->
+      direction
+  | Plain (Acq_rel (A | Q)) -> R
+  | Plain (Acq_rel L) -> W
+
+let event_access_field = function
+  | Ir.Event { access = Plain _; _ } -> Some `Plain
+  | Ir.Event { access = TTD _; _ } -> Some `TTD
+  | Ir.Event { access = Tag _; _ } -> Some `Tag
+  | Ir.Event { access = Instr _; _ } -> Some `Instr
+  | Ir.Event { access = Any _; _ } | _ -> None
+
+let propagate_event_access_field field endpoint_constraint =
+  match endpoint_constraint with
+  | Ir.Event ({ access = Any _ as access; _ } as event) ->
+      let direction = event_access_direction access in
+      let access =
+        match field with
+        | `Plain -> Ir.Plain (Ir.Direction direction)
+        | `TTD -> Ir.TTD direction
+        | `Tag -> Ir.Tag direction
+        | `Instr -> Ir.Instr direction
+      in
+      Ir.Event { event with access }
+  | endpoint_constraint -> endpoint_constraint
+
+(* Same-location endpoints refer to the same access field. For example,
+   `[Imp & Tag & R]; (po & same-loc); [Exp & W]` refines the right endpoint to
+   `[Exp & Tag & W]` while preserving its write direction. *)
+let propagate_same_location_constraint left right =
+  let find_field sets = List.find_map event_access_field sets in
+  match (find_field left, find_field right) with
+  | Some left, Some right when left <> right -> None
+  | Some field, None ->
+      Some (left, List.map (propagate_event_access_field field) right)
+  | None, Some field ->
+      Some (List.map (propagate_event_access_field field) left, right)
+  | _ -> Some (left, right)
+
+let resolve_events sd left right =
+  let open Util.List.Infix in
+  let enabled = function
+    | { Ir.kind = Some Ir.Exp; access = Ir.Plain _; _ } -> true
+    | _ -> false in
+  let* left = List.filter enabled (Ir.expand_event left) in
+  let* right = List.filter enabled (Ir.expand_event right) in
+  match sd with
+  | Some Code.Same -> begin
+      match propagate_same_location_constraint [Ir.Event left] [Ir.Event right] with
+      | Some ([Ir.Event left],[Ir.Event right]) -> [(left,right)]
+      | Some _ -> assert false
+      | None -> []
+    end
+  | Some Code.Diff | None -> [(left,right)]
+
+let translate_concrete_edge left_atom left_event right_atom right_event insert edges =
+  [make_explicit_relax left_atom right_atom insert edges,[left_event;right_event]]
+
+let try_match_edge
+    ~left_event:selected_left_event (left : prim_set list)
+    (core : seq_item list) (right : prim_set list) :
+    (concrete_relax * Ir.event list * Ir.event) list option =
   let open Util.Option.Infix in
   let* implied_left, pedge, implied_right =
     match core with
@@ -366,38 +473,56 @@ let try_match_edge (left : prim_set list) (core : seq_item list)
     | _ -> None
   in
   let* tedges = pedge.tedges in
-  let* left = build_effect initial_effect (left @ implied_left) in
+  let left, right = (left @ implied_left, right @ implied_right) in
+  let* left_constraint = build_event left in
+  let* left_event = match selected_left_event with
+    | None -> Some left_constraint
+    | Some event ->
+        if List.mem event (Ir.expand_event left_constraint) then Some event
+        else None in
+  let left =
+    Ir.Event left_event
+    :: List.filter (function Ir.Event _ -> false | _ -> true) left in
+  let* left = build_effect initial_effect left in
   let* _ = Util.Option.guard left.explicit_mem in
-  let* right = build_effect initial_effect (right @ implied_right) in
+  let* right_event = build_event right in
+  let* right = build_effect initial_effect right in
   let* _ = Util.Option.guard right.explicit_mem in
-  let tedges =
-    tedges
-    |> List.concat_map (filter_tedge pedge.sd pedge.ie left.extr right.extr)
-  in
+  let events = resolve_events pedge.sd left_event right_event in
   let relaxs =
     tedges
-    |> List.map (fun (tedge : tedge) ->
-        let item =
+    |> List.concat_map (filter_tedge pedge.sd pedge.ie left.extr right.extr)
+    |> List.concat_map (fun (tedge : tedge) ->
+        let head_relaxs =
           match tedge.head with
-          | Macro name -> Macro name
+          | Macro name -> R.parse_expand_relaxs (Ast.One name)
           | Concrete edge ->
               let edge = E.{ edge; a1 = None; a2 = None } in
               let edge = set_src left.extr edge in
               let edge = set_tgt right.extr edge in
-              Concrete edge
+              [ [ edge ] ]
         in
-        let edges = split_annotations item left.atom right.atom in
-        let edges =
-          match tedge.insert with
-          | None -> edges
-          | Some insert -> edges @ [ Concrete (E.plain_edge (Insert insert)) ]
-        in
-        concat_relax (List.map (fun edge -> Ast.One edge) edges))
+        List.concat_map
+          (fun edges ->
+            List.concat_map
+              (fun (left_event, right_event) ->
+                List.map
+                  (fun (relax,events) -> (relax,events,right_event))
+                  (translate_concrete_edge left.atom
+                     left_event right.atom right_event tedge.insert edges))
+              events)
+          head_relaxs)
   in
-  Some relaxs
+  Some (Util.List.uniq ~eq:( = ) relaxs)
+
+type translation_path = {
+  relax : concrete_relax;
+  events : Ir.event list;
+  left_event : Ir.event option;
+}
 
 type state = {
-  relaxs : relax list;
+  paths : translation_path list;
   left : prim_set Ir.inter;
   core : seq_item list;
   right : prim_set Ir.inter;
@@ -477,8 +602,9 @@ let filter_unsupported_relations =
     | Prim ("sca-class" | "intervening") -> false
     | _ -> true)
 
-let translate_seq (Seq l : seq_item Ir.seq) : relax list =
-  let l = [ Ir.Set (Inter [ Event Ir.default_event ]) ] @ l @ [ Set (Inter [ Event Ir.default_event ]) ] in
+let translate_seq (Seq l : seq_item Ir.seq) :
+    concrete_relax list =
+  let explicit_memory = Ir.Inter [ Ir.Event Ir.default_event ] in
   let st =
     fold_with_rest
       (fun st item rest ->
@@ -493,20 +619,32 @@ let translate_seq (Seq l : seq_item Ir.seq) : relax list =
               match rest with [] -> true | Rel _ :: _ -> true | _ -> false
             in
             if should_try_match then
-              match
-                try_match_edge (Ir.get_inter st.left) st.core
-                  (Ir.get_inter st.right)
-              with
-              | Some edge_alts ->
-                  let relaxs =
-                    let open Util.List.Infix in
-                    let* edge = edge_alts in
-                    let* prev_edges = st.relaxs in
-                    [ concat_relax [ prev_edges; edge ] ]
-                  in
-                  let left = st.right in
-                  { relaxs; left; core = []; right = Inter [] }
-              | None -> st
+              let matched,paths =
+                List.fold_left
+                  (fun (matched,paths) path ->
+                    match
+                      try_match_edge
+                        ~left_event:path.left_event (Ir.get_inter st.left)
+                        st.core (Ir.get_inter st.right)
+                    with
+                    | Some edge_alts ->
+                        let paths = List.rev_append
+                          (List.map
+                             (fun (edge,events,left_event) ->
+                               let relax = path.relax @ edge in
+                               let events = path.events @ events in
+                               { relax; events;
+                                 left_event = Some left_event })
+                             edge_alts)
+                          paths in
+                        true,paths
+                    | None -> matched,paths)
+                  (false,[]) st.paths in
+              if matched then
+                let left = st.right in
+                let paths = List.sort_uniq compare paths in
+                { paths; left; core = []; right = Inter [] }
+              else st
             else st
         | core, Rel r ->
             let core =
@@ -514,10 +652,13 @@ let translate_seq (Seq l : seq_item Ir.seq) : relax list =
               else core @ [ Set st.right; Rel r ]
             in
             { st with core; right = Inter [] })
-      { relaxs = [ Ast.Seq [] ]; left = Inter []; core = []; right = Inter [] }
-      l
+      { paths = [ { relax = []; events = []; left_event = None } ];
+        left = explicit_memory; core = []; right = Inter [] }
+      (l @ [ Ir.Set explicit_memory ])
   in
-  if st.core = [] then st.relaxs else []
+  if st.core = [] then
+    List.map (fun path -> path.relax) st.paths
+  else []
 
 let translate ~binding (nf : Ir.rel_nf) : relax list =
   Log.info (fun m -> m "Translating component of `%s`" binding);
@@ -530,8 +671,10 @@ let translate ~binding (nf : Ir.rel_nf) : relax list =
   let relaxs =
     List.fold_left (fun acc seq -> acc @ translate_seq seq) [] (Ir.get_union nf)
   in
-  let relaxs = Util.List.uniq ~eq:( = ) relaxs in
-  relaxs
+  let relaxs = List.sort_uniq compare relaxs in
+  List.map (fun relax ->
+    List.map (function Plain edge -> Ast.One (Concrete edge)
+      | Predicate item -> item) relax |> concat_relax) relaxs
 
 let pp_relax_item = function
   | Concrete edge -> E.pp_edge edge
