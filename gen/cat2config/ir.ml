@@ -792,8 +792,11 @@ let expand_rmw (nf : rel_nf) : rel_nf =
       | M -> false,M
       | R -> false,W
       | W -> true,R in
-    let _,field = access_parts event.access in
-    let access = Option.get (access_of_parts (Direction new_dir) field) in
+    let access = match event.kind with
+      | Some Imp -> event.access
+      | None | Some Exp ->
+          let _,field = access_parts event.access in
+          Option.get (access_of_parts (Direction new_dir) field) in
     let added_atoms = [Event { event with access; is_adjacent_communication = false }] in
     let endpoint starting atoms = Set (Inter (List.map (function
         | Event event -> Event { event with is_adjacent_to_rmw = true;
@@ -811,7 +814,6 @@ let expand_rmw (nf : rel_nf) : rel_nf =
       List.map (function
         | Set (Inter atoms) as item ->
             Seq [item] :: List.filter_map (function
-              | Event { kind = Some Imp; _ }
               | Event { is_adjacent_to_rmw = true; _ }
               | Event { is_adjacent_communication = true; _ } -> None
               | Event event -> Some (expand_event atoms event)

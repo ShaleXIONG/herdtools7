@@ -18,3 +18,12 @@ Implicit tag reads match ordinary backing accesses in both directions.
   ### implicit
   -safe Po**W
   -relax [Po**W,T]
+
+Implicit endpoint expansion retains its kind and access field.
+
+  $ mcat2config7 --conf -mode memtag --let implicit modes.cat
+  ### implicit
+  -safe [[LxSx|Amo.Safe]?,Po**R,[LxSx|Amo.Safe]]
+  -safe [[LxSx|Amo.Safe]?,Po**W]
+  -relax [[LxSx|Amo.Safe]?,Po**R,T,[LxSx|Amo.Safe],T]
+  -relax [[LxSx|Amo.Safe]?,Po**W,T]
