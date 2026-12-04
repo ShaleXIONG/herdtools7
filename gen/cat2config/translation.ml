@@ -28,7 +28,7 @@ end
 module E = Edge.Make (EdgeConfig) (A : Fence.S) (A : Atom.S)
 module R = Relax.Make (A) (E)
 
-type prune = Rmw | PosW | Dpctrl | DsbOb | CommunicationObs
+type prune = Rmw | PosW | Dpctrl | DsbOb | CommunicationObs | CommunicationState
 
 let prune_all = [Rmw; PosW; Dpctrl; DsbOb; CommunicationObs]
 
@@ -971,6 +971,8 @@ let filter_unsupported_relations =
     | Prim ("sca-class" | "intervening") -> false
     | _ -> true)
 
+let state name = Predicate (Ast.Predicate ("state", Ast.One (Macro name)))
+
 let communication_boundaries items =
   let endpoint_needs flag = function
     | Ir.Set (Ir.Inter atoms) :: _ -> List.exists (function
@@ -987,7 +989,10 @@ let resolve_start_end_event ~prune items relax =
       ( "after",
         Ast.Choice
           [ Ast.One (Macro "ExpObs"); Ast.One (Concrete E.(plain_edge Hat)) ] ) in
+  let optional_state name =
+    Predicate (Ast.Opt (Ast.Predicate ("state", Ast.One (Macro name)))) in
   let optional_hat = Predicate (Ast.Opt (Ast.One (Concrete E.(plain_edge Hat)))) in
+  let hat = Plain E.(plain_edge Hat) in
   let prefix,suffix,rmw_prefix = communication_boundaries items in
   let adjacent_communication = function
     | Ir.Set (Ir.Inter atoms) :: _ -> List.exists (function
@@ -995,6 +1000,7 @@ let resolve_start_end_event ~prune items relax =
     | _ -> false in
   let starting_communication = adjacent_communication items in
   let ending_communication = adjacent_communication (List.rev items) in
+  let state_mode = List.mem CommunicationState prune in
   let observation_mode = List.mem CommunicationObs prune in
   let add_if condition item items = if condition then item :: items else items in
   let add_start relax =
@@ -1006,12 +1012,28 @@ let resolve_start_end_event ~prune items relax =
       (Predicate (Ast.Choice [Ast.One (Macro "Hat"); Ast.One (Macro "ExpObs")]) :: relax)
     |> add_if (observation_mode && not starting_communication && not prefix && rmw_prefix)
       (optional_hat :: relax)
+    |> add_if (state_mode && rmw_prefix && not prefix)
+      (optional_state "EndExpM" :: optional_hat :: relax)
+    |> add_if (state_mode && rmw_prefix && prefix)
+      (optional_state "EndExpM" :: hat :: relax)
+    |> add_if (state_mode && (not rmw_prefix || prefix) && starting_communication)
+      (optional_state "EndExpM" :: relax)
+    |> add_if (state_mode && (not rmw_prefix || prefix) && not starting_communication && prefix)
+      (state "StartExpM" :: relax)
+    |> add_if (state_mode && not rmw_prefix && not starting_communication && not prefix)
+      relax
     |> (function [] -> [relax] | start -> start) in
   let add_end relax =
     []
     |> add_if (observation_mode && ending_communication) relax
     |> add_if (observation_mode && suffix && not ending_communication)
       (Predicate after_observation :: relax)
+    |> add_if (state_mode && ending_communication)
+      (optional_state "StartExpM" :: relax)
+    |> add_if (state_mode && not ending_communication && suffix)
+      (state "EndExpM" :: relax)
+    |> add_if (state_mode && not ending_communication && not suffix)
+      relax
     |> (function [] -> [relax] | ending -> ending) in
   let map_relaxation_boundaries relaxs =
     List.concat_map add_start relaxs

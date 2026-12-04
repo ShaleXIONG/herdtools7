@@ -160,3 +160,46 @@ Communication pruning
   [ExpObs,Po**W,L]
   [[Hat|ExpObs],[LxSx|Amo.Safe],Po**R,[LxSx|Amo.Safe],L]
   [[Hat|ExpObs],[LxSx|Amo.Safe],Po**W,L]
+
+Communication-state pruning
+  $ mcat2config7 -prune communication_state --set-libdir ./libdir --let lwfs libdir/aarch64.cat
+  Pos*W
+  [Pos*R,[LxSx|Amo.Safe]]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],Pos*R,[LxSx|Amo.Safe]]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],Pos*W]
+  $ mcat2config7 -prune communication_state -prune pos_w --set-libdir ./libdir --let lwfs libdir/aarch64.cat
+  Pos*W
+  [Pos*R,[LxSx|Amo.Safe]]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],Pos*R,[LxSx|Amo.Safe]]
+  $ mcat2config7 -prune communication_state --set-libdir ./libdir --let Exp-obs libdir/aarch64.cat
+  [@state(EndExpM)?,Rfe,@state(StartExpM)?]
+  [@state(EndExpM)?,[Fre|Coe],@state(StartExpM)?]
+  $ mcat2config7 -prune communication_state --set-libdir ./libdir --let Exp-haz-ob libdir/aarch64.cat
+  [PosRR,[LxSx|Amo.Safe]?,[Fre|Coe],@state(StartExpM)?]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],PosWR,[LxSx|Amo.Safe]?,[Fre|Coe],@state(StartExpM)?]
+  $ mcat2config7 -prune communication_state --set-libdir ./libdir --let aob libdir/aarch64.cat
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe]]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],PosWR,A,[LxSx|Amo.Safe]?]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],PosWR,Q,[LxSx|Amo.Safe]?]
+  $ mcat2config7 -prune communication_state --set-libdir ./libdir --let bob libdir/aarch64.cat
+  [@state(EndExpM)?,Hat,[LxSx|Amo.Safe],DMB.SY***,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [@state(StartExpM),[LxSx|Amo.Safe]?,DMB.SY***,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [DMB.LD*R*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.SafeNoReturn],DMB.LD*W*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  DMB.ST*WW
+  [DMB.ST*WR,[LxSx|Amo.Safe]]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],DMB.ST*WR,[LxSx|Amo.Safe]]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],DMB.ST*WW]
+  [@state(EndExpM)?,Hat,[LxSx|Amo.Safe],Po**R,A,Amo.Safe,L,Po*W*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [@state(EndExpM)?,Hat?,A,Amo.Safe,L,Po*W*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [@state(StartExpM),[LxSx|Amo.Safe]?,Po**R,A,Amo.Safe,L,Po*W*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [L,Po*WR,A,[LxSx|Amo.Safe]?]
+  [@state(EndExpM)?,Hat?,[LxSx|Amo.Safe],L,Po*WR,A,[LxSx|Amo.Safe]?]
+  [A,Po*R*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [@state(EndExpM)?,Hat?,A,[LxSx|Amo.Safe],Po*W*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [Q,Po*R*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [@state(EndExpM)?,Hat?,Q,[LxSx|Amo.Safe],Po*W*,[LxSx|Amo.Safe]?,@state(EndExpM)]
+  [@state(EndExpM)?,Hat,[LxSx|Amo.Safe],Po**R,[LxSx|Amo.Safe],L]
+  [@state(EndExpM)?,Hat,[LxSx|Amo.Safe],Po**W,L]
+  [@state(StartExpM),[LxSx|Amo.Safe]?,Po**R,[LxSx|Amo.Safe],L]
+  [@state(StartExpM),[LxSx|Amo.Safe]?,Po**W,L]

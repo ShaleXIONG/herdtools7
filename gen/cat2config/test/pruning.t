@@ -14,3 +14,12 @@ Redundant DSB and ISB combinations are pruned independently.
   [DpCtrlCsel,ISB]
   [DpAddr,ISB***]
   [DpAddrCsel,ISB***]
+
+Observation and state policies contribute independent boundary alternatives.
+
+  $ cat > combined.cat <<'CAT'
+  > "Combined communication strategies"
+  > let both = [Exp & M]; po; [Exp & M]
+  > CAT
+  $ mcat2config7 -prune rmw -prune communication -prune communication_state --let both combined.cat
+  [[ExpObs|@state(StartExpM)],Po,[@after([ExpObs|Hat])|@state(EndExpM)]]
