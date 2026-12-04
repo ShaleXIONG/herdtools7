@@ -28,9 +28,9 @@ end
 module E = Edge.Make (EdgeConfig) (A : Fence.S) (A : Atom.S)
 module R = Relax.Make (A) (E)
 
-type prune = Rmw | PosW | Dpctrl
+type prune = Rmw | PosW | Dpctrl | DsbOb
 
-let prune_all = [Rmw; PosW; Dpctrl]
+let prune_all = [Rmw; PosW; Dpctrl; DsbOb]
 
 let merge_dir_opt d1 d2 =
   let open Code in
@@ -673,6 +673,29 @@ let prune_dpctrl_relaxes =
       in
       not (has_dpctrl_w && has_insert))
 
+let prune_dsb_ob_relaxes =
+  List.filter (fun relax ->
+      let has_dsb =
+        List.exists
+          (function
+            | Plain
+                {
+                  E.edge = E.Fenced (A.Barrier (AArch64Base.DSB _), _, _, _);
+                  _;
+                } ->
+                true
+            | Plain _ | Predicate _ -> false)
+          relax
+      in
+      let has_isb_insert =
+        List.exists
+          (function
+            | Plain { E.edge = E.Insert (A.Barrier AArch64Base.ISB); _ } -> true
+            | Plain _ | Predicate _ -> false)
+          relax
+      in
+      not (has_dsb && has_isb_insert))
+
 let annotation atom = E.{ edge = Id; a1 = Some atom; a2 = Some atom }
 
 let split_annotations item left right =
@@ -1035,6 +1058,7 @@ let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
   let relaxs = List.sort_uniq compare relaxs in
   let relaxs = if List.mem PosW prune then prune_pow_w_relaxes relaxs else relaxs in
   let relaxs = if List.mem Dpctrl prune then prune_dpctrl_relaxes relaxs else relaxs in
+  let relaxs = if List.mem DsbOb prune then prune_dsb_ob_relaxes relaxs else relaxs in
   fold_relaxes relaxs
 
 let pp_relax_item = function
