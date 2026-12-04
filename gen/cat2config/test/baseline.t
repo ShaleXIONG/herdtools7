@@ -46,6 +46,7 @@ aarch64hwreqs.cat
   DMB.SY***
   DMB.ST*WW
   [A,Amo.Safe,L,Po*W*]
+  [Po**R,A,Amo.Safe,L,Po*W*]
   [L,Po*WR,A]
   [A,Po*R*]
   [Q,Po*R*]

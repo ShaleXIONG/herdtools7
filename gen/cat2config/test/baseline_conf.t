@@ -73,7 +73,7 @@
   ## [Exp & W]; po; [dmb.st]; po; [(Exp & W) | (MMU & FAULT)]
   -safe DMB.ST*WW
   ## [range([A]; amo; [L])]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]
-  -safe [A,Amo.Safe,L,Po*W*]
+  -safe [A,Amo.Safe,L,Po*W*] [Po**R,A,Amo.Safe,L,Po*W*]
   ## [L]; po; [A]
   -safe [L,Po*WR,A]
   ## [A | Q]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]

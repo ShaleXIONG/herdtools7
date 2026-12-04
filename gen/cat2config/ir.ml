@@ -621,7 +621,7 @@ let expand_domain_range (nf : rel_nf) : rel_nf =
     in
     match rels with
     | [] -> true
-    | [ Inter [ Prim "amo" ] ] -> true
+    | [ Inter [ Prim ("amo" | "rmw") ] ] -> true
     | _ -> false
   in
   let expand_item : seq_item -> seq_item list = function
