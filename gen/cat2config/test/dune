@@ -1,5 +1,6 @@
 (cram
  (package herdtools7)
  (deps
+  modes.cat
   (source_tree libdir)
   %{bin:mcat2config7}))

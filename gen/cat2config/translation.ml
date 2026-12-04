@@ -30,6 +30,8 @@ module R = Relax.Make (A) (E)
 
 type prune = Rmw | PosW | Dpctrl | DsbOb | CommunicationObs | CommunicationState
 
+type mode = Memtag | Vmsa | Ifetch
+
 let prune_all = [Rmw; PosW; Dpctrl; DsbOb; CommunicationObs]
 
 let merge_dir_opt d1 d2 =
@@ -210,7 +212,8 @@ let apply_prim_set : partial_effect -> prim_set -> partial_effect option =
         translate_plain eff (Ir.Direction direction)
     | Event { access = Plain direction; _ } ->
         translate_plain eff direction
-    | Event { access = TTD _ | Tag _ | Instr _; _ } -> None
+    | Event { access = TTD direction | Tag direction | Instr direction; _ } ->
+        translate_plain eff (Ir.Direction direction)
     | _ -> None
 
 let build_effect : partial_effect -> prim_set list -> partial_effect option =
@@ -720,6 +723,21 @@ let make_explicit_relax left_atom right_atom insert edges =
   in
   List.map (fun edge -> Plain edge) edges
 
+let resolve_event event atom =
+  match event.Ir.kind with
+  | Some Exp ->
+      let event_atom = match event.Ir.access with
+        | Tag (R | W) -> Some A.StructuredAtom.MemoryTagAccess
+        | TTD R -> Some (A.StructuredAtom.PteAccess (A.Read `Plain))
+        | TTD W ->
+            let fields = A.WPTESet.singleton (A.WPTE.One A.WPTE.VALID) in
+            Some (A.StructuredAtom.PteAccess (A.Set (`Plain, fields)))
+        | Instr (R | W) -> Some A.StructuredAtom.InstrAccess
+        | Any _ | Plain _ | TTD M | Tag M | Instr M -> None in
+      merge_atomo_opt atom event_atom
+  | Some Imp -> Some atom
+  | None -> assert false
+
 let event_access_direction = function
   | Ir.Any direction
   | Plain (Direction direction)
@@ -764,26 +782,35 @@ let propagate_same_location_constraint left right =
       Some (List.map (propagate_event_access_field field) left, right)
   | _ -> Some (left, right)
 
-let resolve_events sd left right =
+let resolve_events modes sd left right =
   let open Util.List.Infix in
-  let enabled = function
-    | { Ir.kind = Some Ir.Exp; access = Ir.Plain _; _ } -> true
-    | _ -> false in
+  let mode_enabled mode = match modes with
+    | None -> false
+    | Some modes -> List.mem mode modes in
+  let enabled event = event.Ir.kind = Some Ir.Exp && match event.Ir.access with
+    | Ir.Tag _ -> mode_enabled Memtag
+    | Ir.TTD _ -> mode_enabled Vmsa
+    | Ir.Instr _ -> mode_enabled Ifetch
+    | Ir.Any _ | Ir.Plain _ -> true in
   let* left = List.filter enabled (Ir.expand_event left) in
   let* right = List.filter enabled (Ir.expand_event right) in
   match sd with
   | Some Code.Same -> begin
-      match propagate_same_location_constraint [Ir.Event left] [Ir.Event right] with
-      | Some ([Ir.Event left],[Ir.Event right]) -> [(left,right)]
+      match propagate_same_location_constraint
+          [ Ir.Event left ] [ Ir.Event right ] with
+      | Some ([ Ir.Event left ], [ Ir.Event right ]) -> [ (left, right) ]
       | Some _ -> assert false
       | None -> []
     end
-  | Some Code.Diff | None -> [(left,right)]
+  | Some Code.Diff | None -> [ (left, right) ]
 
 let translate_concrete_edge left_atom left_event right_atom right_event insert edges =
+  let open Util.List.Infix in
+  let* left_atom = Option.to_list (resolve_event left_event left_atom) in
+  let* right_atom = Option.to_list (resolve_event right_event right_atom) in
   [make_explicit_relax left_atom right_atom insert edges,[left_event;right_event]]
 
-let try_match_edge
+let try_match_edge ~modes
     ~left_event:selected_left_event (left : prim_set list)
     (core : seq_item list) (right : prim_set list) :
     (concrete_relax * Ir.event list * Ir.event) list option =
@@ -854,7 +881,7 @@ let try_match_edge
   let* right_event = build_event right in
   let* right = build_effect initial_effect right in
   let* _ = Util.Option.guard right.explicit_mem in
-  let events = resolve_events pedge.sd left_event right_event in
+  let events = resolve_events modes pedge.sd left_event right_event in
   let relaxs =
     tedges
     |> List.concat_map (filter_tedge pedge.sd pedge.ie left.extr right.extr)
@@ -1040,7 +1067,7 @@ let resolve_start_end_event ~prune items relax =
     |> List.concat_map (fun relax -> List.map List.rev (add_end (List.rev relax))) in
   map_relaxation_boundaries [relax]
 
-let translate_seq ~prune (Seq l : seq_item Ir.seq) :
+let translate_seq ~modes ~prune (Seq l : seq_item Ir.seq) :
     concrete_relax list =
   let complete starting = function
     | Ir.Rel _ :: _ as items ->
@@ -1067,7 +1094,7 @@ let translate_seq ~prune (Seq l : seq_item Ir.seq) :
                 List.fold_left
                   (fun (matched,paths) path ->
                     match
-                      try_match_edge
+                      try_match_edge ~modes
                         ~left_event:path.left_event (Ir.get_inter st.left)
                         st.core (Ir.get_inter st.right)
                     with
@@ -1111,7 +1138,7 @@ let translate_seq ~prune (Seq l : seq_item Ir.seq) :
       resolve_start_end_event ~prune l path.relax) st.paths
   else []
 
-let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
+let translate ~modes ~prune ~binding (nf : Ir.rel_nf) : relax list =
   Log.info (fun m -> m "Translating component of `%s`" binding);
   Log.debug (fun m -> m "`%s` expression:@.%a" binding Ir.pp_rel_nf nf);
   let nf = Ir.compress nf in
@@ -1123,7 +1150,7 @@ let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
   let nf = Ir.compress nf |> Ir.mark_boundaries in
   let nf = if List.mem Rmw prune then nf else Ir.expand_rmw nf in
   let relaxs =
-    List.fold_left (fun acc seq -> acc @ translate_seq ~prune seq) [] (Ir.get_union nf)
+    List.fold_left (fun acc seq -> acc @ translate_seq ~modes ~prune seq) [] (Ir.get_union nf)
   in
   let relaxs = List.sort_uniq compare relaxs in
   let relaxs = if List.mem PosW prune then prune_pow_w_relaxes relaxs else relaxs in

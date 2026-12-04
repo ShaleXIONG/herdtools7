@@ -1,0 +1,3 @@
+"Specialised explicit accesses"
+let tag = [Exp & Tag & W]; (po & same-loc); [Exp & Tag & R]
+let plain = [Exp & W]; (po & same-loc); [Exp & R]

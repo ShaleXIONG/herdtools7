@@ -53,6 +53,7 @@ module Opts = struct
     dump : StringSet.t;
     log : (string * Logs.level option) list;
     conf : bool;
+    modes : Translation.mode list option;
     prune : Translation.prune list;
   }
 
@@ -99,6 +100,7 @@ module Opts = struct
     let dump = ref StringSet.empty in
     let log = ref [] in
     let conf = ref false in
+    let modes = ref None in
     let prune = ref [] in
     let valid_srcs = Logs.Src.list () |> List.map Logs.Src.name in
     let log_opt_msg =
@@ -144,6 +146,18 @@ module Opts = struct
           Arg.Unit (fun () -> conf := true),
           " Causes the tool to print its output in diy7 configuration file \
            format." );
+        ( "-mode",
+          Arg.Symbol
+            ( [ "memtag"; "vmsa"; "ifetch" ],
+              fun mode ->
+                let mode = match mode with
+                  | "memtag" -> Translation.Memtag
+                  | "vmsa" -> Translation.Vmsa
+                  | "ifetch" -> Translation.Ifetch
+                  | _ -> assert false in
+                modes := Some (mode :: Option.value ~default:[] !modes) ),
+          "  Enable the selected event translation mode. Can be set \
+           multiple times." );
       ]
     in
     let prog =
@@ -169,6 +183,7 @@ module Opts = struct
         dump = !dump;
         log = !log;
         conf = !conf;
+        modes = !modes;
         prune = !prune;
       }
     in
@@ -251,7 +266,7 @@ let run ~(opts : Opts.t) (tree : AST.ins list) =
                Format.printf "(%s)@.  %a@." var Ir.pp_rel_nf compressed);
             let translated =
               List.map (fun (nf,ast_e) ->
-                (Translation.translate ~prune:opts.prune ~binding:var nf,ast_e)) nfs in
+                (Translation.translate ~modes:opts.modes ~prune:opts.prune ~binding:var nf,ast_e)) nfs in
             Some (var, translated))
   in
   if opts.conf then
