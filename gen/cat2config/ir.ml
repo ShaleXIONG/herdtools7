@@ -38,6 +38,10 @@ let union_l : 'a union list -> 'a union =
 let seq (s1 : 'a seq) (s2 : 'a seq) : 'a seq =
   match (s1, s2) with Seq s1, Seq s2 -> Seq (List.append s1 s2)
 
+let seq_l : 'a seq list -> 'a seq = function
+  | [] -> raise (Invalid_argument "Sequence on empty list")
+  | x :: xs -> List.fold_left seq x xs
+
 let inter (e1 : 'a inter) (e2 : 'a inter) : 'a inter =
   match (e1, e2) with Inter i1, Inter i2 -> Inter (List.append i1 i2)
 
@@ -782,3 +786,36 @@ let mark_boundaries nf =
   map_union (fun (Seq items) ->
     Seq (List.rev (mark false (List.rev (mark true items))))) nf
 
+let expand_rmw (nf : rel_nf) : rel_nf =
+  let expand_event atoms event =
+    let write_side, new_dir = match event_direction event with
+      | M -> false,M
+      | R -> false,W
+      | W -> true,R in
+    let _,field = access_parts event.access in
+    let access = Option.get (access_of_parts (Direction new_dir) field) in
+    let added_atoms = [Event { event with access; is_adjacent_communication = false }] in
+    let endpoint starting atoms = Set (Inter (List.map (function
+        | Event event -> Event { event with is_adjacent_to_rmw = true;
+            is_starting = starting && event.is_starting;
+            is_ending = not starting && event.is_ending;
+            need_communication = event.need_communication
+              && (if starting then event.is_starting else event.is_ending) }
+        | atom -> atom) atoms)) in
+    let left,right = if write_side then added_atoms,atoms else atoms,added_atoms in
+    let added_rmw = Rel (Inter [Prim (if event.is_no_return then "rmw-noret" else "rmw")]) in
+    Seq [endpoint true left; added_rmw; endpoint false right]
+  in
+  nf
+  |> map_union (fun (Seq items) ->
+      List.map (function
+        | Set (Inter atoms) as item ->
+            Seq [item] :: List.filter_map (function
+              | Event { kind = Some Imp; _ }
+              | Event { is_adjacent_to_rmw = true; _ }
+              | Event { is_adjacent_communication = true; _ } -> None
+              | Event event -> Some (expand_event atoms event)
+              | _ -> None) atoms
+        | Rel _ as item -> [Seq [item]]) items
+      |> Util.List.sequence |> List.map seq_l)
+  |> fun (Union seqs) -> Union (List.concat seqs)

@@ -641,7 +641,13 @@ let translate_seq (Seq l : seq_item Ir.seq) :
                           (List.map
                              (fun (edge,events,left_event) ->
                                let relax = path.relax @ edge in
-                               let events = path.events @ events in
+                               let previous =
+                                 if rest = [] && List.exists Ir.is_rmw st.core then
+                                   match List.rev path.events with
+                                   | _ :: previous -> List.rev previous
+                                   | [] -> []
+                                 else path.events in
+                               let events = previous @ events in
                                { relax; events;
                                  left_event = Some left_event })
                              edge_alts)
@@ -679,6 +685,7 @@ let translate ~binding (nf : Ir.rel_nf) : relax list =
       m "`%s` after expanding domain/range:@.%a" binding Ir.pp_rel_nf nf);
   let nf = filter_unsupported_relations nf in
   let nf = Ir.compress nf |> Ir.mark_boundaries in
+  let nf = Ir.expand_rmw nf in
   let relaxs =
     List.fold_left (fun acc seq -> acc @ translate_seq seq) [] (Ir.get_union nf)
   in

@@ -103,3 +103,5 @@ val expand_trailing_po : rel_nf -> rel_nf
 
 val mark_boundaries : rel_nf -> rel_nf
 
+(* Adds alternatives with concrete endpoints joined by [Prim "rmw"]. *)
+val expand_rmw : rel_nf -> rel_nf
