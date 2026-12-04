@@ -221,6 +221,8 @@ let build_tedges : prim_rel -> tedge list = function
   | Prim "amo" -> [ mk_macro "Amo.Safe" ]
   | Prim "lxsx" -> [ mk_tedge (E.Rmw A.RMW.LrSc) ]
   | Prim "rmw" -> [ mk_tedge (E.Rmw A.RMW.LrSc); mk_macro "Amo.Safe" ]
+  | Prim "rmw-noret" ->
+      [ mk_tedge (E.Rmw A.RMW.LrSc); mk_macro "Amo.SafeNoReturn" ]
   | Prim "addr" -> [ mk_macro "DpAddr" ]
   | Prim "ctrl" -> [ mk_macro "DpCtrl" ]
   | Prim "data" -> [ mk_macro "DpData" ]
@@ -270,11 +272,11 @@ let implied_constraints (l : prim_rel list) :
       (* These primitives stand for the standard aarch64deps.cat definitions:
          data has explicit endpoints; addr and ctrl have an explicit source. *)
       | Prim ("data" | "pick-data-dep") ->
-          ( [ Event { Ir.kind = Some Ir.Exp; access = Any R } ],
+          ( [ Event { Ir.default_event with kind = Some Ir.Exp; access = Any R } ],
             [],
-            [ Event { Ir.kind = Some Ir.Exp; access = Any W } ] )
+            [ Event { Ir.default_event with kind = Some Ir.Exp; access = Any W } ] )
       | Prim ("ctrl" | "addr" | "pick-ctrl-dep" | "pick-addr-dep") ->
-          ([ Event { Ir.kind = Some Ir.Exp; access = Any R } ], [], [])
+          ([ Event { Ir.default_event with kind = Some Ir.Exp; access = Any R } ], [], [])
       | _ -> ([], [], []))
   |> List.fold_left
        (fun (x, y, z) (x', y', z') -> (x @ x', y @ y', z @ z'))
