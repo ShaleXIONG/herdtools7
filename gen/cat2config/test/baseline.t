@@ -37,15 +37,15 @@ aarch64hwreqs.cat
   [DpAddrCsel,Po**W]
   $ mcat2config7 --set-libdir ./libdir --let aob libdir/aarch64.cat
   LxSx
-  Amo
+  Amo.Safe
   [LxSx,PosWR,A]
-  [Amo,PosWR,A]
+  [Amo.Safe,PosWR,A]
   [LxSx,PosWR,Q]
-  [Amo,PosWR,Q]
+  [Amo.Safe,PosWR,Q]
   $ mcat2config7 --set-libdir ./libdir --let bob libdir/aarch64.cat
   DMB.SY***
   DMB.ST*WW
-  [A,Amo,L,Po*W*]
+  [A,Amo.Safe,L,Po*W*]
   [L,Po*WR,A]
   [A,Po*R*]
   [Q,Po*R*]

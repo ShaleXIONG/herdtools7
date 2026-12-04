@@ -63,9 +63,9 @@
   
   ### aob
   ## [Exp & M]; rmw; [Exp & M]
-  -safe LxSx Amo
+  -safe LxSx Amo.Safe
   ## [Exp & M]; rmw; lrs; [A | Q]
-  -safe [LxSx,PosWR,A] [Amo,PosWR,A] [LxSx,PosWR,Q] [Amo,PosWR,Q]
+  -safe [LxSx,PosWR,A] [Amo.Safe,PosWR,A] [LxSx,PosWR,Q] [Amo.Safe,PosWR,Q]
   
   ### bob
   ## [(Exp & M) | (Imp & (Tag & R))]; po; [dmb.full]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]
@@ -73,7 +73,7 @@
   ## [Exp & W]; po; [dmb.st]; po; [(Exp & W) | (MMU & FAULT)]
   -safe DMB.ST*WW
   ## [range([A]; amo; [L])]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]
-  -safe [A,Amo,L,Po*W*]
+  -safe [A,Amo.Safe,L,Po*W*]
   ## [L]; po; [A]
   -safe [L,Po*WR,A]
   ## [A | Q]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]
