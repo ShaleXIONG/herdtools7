@@ -604,6 +604,12 @@ let filter_unsupported_relations =
 
 let translate_seq (Seq l : seq_item Ir.seq) :
     concrete_relax list =
+  let complete starting = function
+    | Ir.Rel _ :: _ as items ->
+        Ir.Set (Ir.Inter [Ir.Event { Ir.default_event with
+          is_starting = starting; is_ending = not starting }]) :: items
+    | items -> items in
+  let l = complete true l |> List.rev |> complete false |> List.rev in
   let explicit_memory = Ir.Inter [ Ir.Event Ir.default_event ] in
   let st =
     fold_with_rest
@@ -669,6 +675,7 @@ let translate ~binding (nf : Ir.rel_nf) : relax list =
   Log.debug (fun m ->
       m "`%s` after expanding domain/range:@.%a" binding Ir.pp_rel_nf nf);
   let nf = filter_unsupported_relations nf in
+  let nf = Ir.compress nf |> Ir.mark_boundaries in
   let relaxs =
     List.fold_left (fun acc seq -> acc @ translate_seq seq) [] (Ir.get_union nf)
   in

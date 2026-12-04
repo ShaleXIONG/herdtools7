@@ -40,6 +40,12 @@ type event = {
   kind : event_kind option;
   access : event_access;
   is_no_return : bool;
+  is_starting : bool;
+  is_ending : bool;
+  (* Communication adjacency at a clause boundary only. *)
+  is_adjacent_communication : bool;
+  (* Source-boundary requirements, retained through event expansion. *)
+  need_communication : bool;
 }
 
 val default_event : event
@@ -89,6 +95,8 @@ val compress : rel_nf -> rel_nf
  *)
 val expand_domain_range : rel_nf -> rel_nf
 
-
 (* Makes the implicit memory target of a trailing [po] explicit. *)
 val expand_trailing_po : rel_nf -> rel_nf
+
+val mark_boundaries : rel_nf -> rel_nf
+
