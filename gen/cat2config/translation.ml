@@ -28,9 +28,9 @@ end
 module E = Edge.Make (EdgeConfig) (A : Fence.S) (A : Atom.S)
 module R = Relax.Make (A) (E)
 
-type prune = Rmw
+type prune = Rmw | PosW
 
-let prune_all = [Rmw]
+let prune_all = [Rmw; PosW]
 
 let merge_dir_opt d1 d2 =
   let open Code in
@@ -619,6 +619,40 @@ let fold_relaxes relaxs =
   |> List.map macro_relax_to_ast |> factor_relaxes
   |> List.sort compare_relax
 
+let covered_by_pos_star_w = function
+  | Plain edge -> begin
+      match edge.E.edge with
+      | E.Po _ | E.Dp _ | E.Fenced _ ->
+          E.loc_sd edge = Code.Same && E.dir_tgt edge = Code.Dir Code.W
+      | E.Id | E.Communication _ | E.Rmw _ | E.Leave _ | E.Back _ | E.Hat
+      | E.Insert _ | E.Store | E.Node _ ->
+          false
+    end
+  | Predicate _ -> false
+
+let pos_star_w_reference =
+  unfold_macro "Pos*W" |> List.map (List.map (fun edge -> Plain edge))
+
+let prune_pow_w_relaxes relaxs =
+  let has_two_same_location_po relax =
+    let locations =
+      List.filter_map
+        (function
+          | Plain { E.edge = E.Po (sd, _, _); _ } -> Some sd
+          | Plain _ | Predicate _ -> None)
+        relax
+    in
+    match locations with [ Code.Same; Code.Same ] -> true | _ -> false
+  in
+  List.filter
+    (fun relax ->
+      not (has_two_same_location_po relax)
+      && let concrete = List.filter (function Plain _ -> true | Predicate _ -> false) relax in
+      match List.filter (function Plain { E.edge = E.Rmw _; _ } -> false | _ -> true) concrete with
+      | [edge] -> List.mem concrete pos_star_w_reference || not (covered_by_pos_star_w edge)
+      | _ -> true)
+    relaxs
+
 let annotation atom = E.{ edge = Id; a1 = Some atom; a2 = Some atom }
 
 let split_annotations item left right =
@@ -979,6 +1013,7 @@ let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
     List.fold_left (fun acc seq -> acc @ translate_seq seq) [] (Ir.get_union nf)
   in
   let relaxs = List.sort_uniq compare relaxs in
+  let relaxs = if List.mem PosW prune then prune_pow_w_relaxes relaxs else relaxs in
   fold_relaxes relaxs
 
 let pp_relax_item = function

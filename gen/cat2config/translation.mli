@@ -16,7 +16,7 @@
 
 type relax (* Type of diy relaxations with predicates *)
 
-type prune = Rmw
+type prune = Rmw | PosW
 val prune_all : prune list
 
 val pp_relax : relax -> string

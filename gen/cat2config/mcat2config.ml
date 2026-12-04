@@ -103,9 +103,10 @@ module Opts = struct
           log_opt_msg );
         ( "-prune",
           Arg.Symbol
-            ( ["all"; "rmw"], function
+            ( ["all"; "rmw"; "pos_w"], function
               | "all" -> prune := Translation.prune_all
               | "rmw" -> prune := Translation.Rmw :: !prune
+              | "pos_w" -> prune := Translation.PosW :: !prune
               | _ -> assert false ),
           "  Enable the selected relaxation pruning pass." );
         ( "--conf",
