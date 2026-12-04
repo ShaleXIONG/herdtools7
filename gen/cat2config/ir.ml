@@ -89,6 +89,7 @@ type event = {
   is_no_return : bool;
   is_starting : bool;
   is_ending : bool;
+  is_adjacent_to_rmw : bool;
   (* Communication adjacency at a clause boundary only. *)
   is_adjacent_communication : bool;
   (* Source-boundary requirements, retained through event expansion. *)
@@ -96,7 +97,7 @@ type event = {
 }
 
 let default_event =
-  { kind = None; access = Any M; is_no_return = false; is_starting = false; is_ending = false; is_adjacent_communication = false;
+  { kind = None; access = Any M; is_no_return = false; is_starting = false; is_ending = false; is_adjacent_to_rmw = false; is_adjacent_communication = false;
     need_communication = false }
 
 type event_field = PlainField | TTDField | TagField | InstrField
@@ -150,7 +151,7 @@ let all_events =
             (fun direction ->
               let access = Option.get (access_of_parts direction (Some field)) in
               { kind = Some kind; access; is_no_return = false;
-                is_starting = false; is_ending = false; is_adjacent_communication = false; need_communication = false })
+                is_starting = false; is_ending = false; is_adjacent_to_rmw = false; is_adjacent_communication = false; need_communication = false })
             [ Direction R; Direction W ])
         fields)
     [ Exp; Imp ]
@@ -170,6 +171,7 @@ let expand_event event =
   |> List.map (fun candidate ->
       { candidate with is_no_return = event.is_no_return;
                        is_starting = event.is_starting; is_ending = event.is_ending;
+                       is_adjacent_to_rmw = event.is_adjacent_to_rmw;
                        is_adjacent_communication = event.is_adjacent_communication;
                        need_communication = event.need_communication })
   |> List.sort_uniq compare
@@ -186,6 +188,7 @@ let compact_event_directions events =
               candidate.kind = event.kind && candidate_field = event_field
               && candidate.is_no_return = event.is_no_return
               && candidate.is_starting = event.is_starting && candidate.is_ending = event.is_ending
+              && candidate.is_adjacent_to_rmw = event.is_adjacent_to_rmw
               && candidate.is_adjacent_communication = event.is_adjacent_communication
               && candidate.need_communication = event.need_communication)
             events
@@ -215,6 +218,7 @@ let compact_event_fields events =
               && candidate_direction = event_direction
               && candidate.is_no_return = event.is_no_return
               && candidate.is_starting = event.is_starting && candidate.is_ending = event.is_ending
+              && candidate.is_adjacent_to_rmw = event.is_adjacent_to_rmw
               && candidate.is_adjacent_communication = event.is_adjacent_communication
               && candidate.need_communication = event.need_communication)
             events
@@ -245,6 +249,7 @@ let compact_event_kinds events =
               candidate.access = event.access
               && candidate.is_no_return = event.is_no_return
               && candidate.is_starting = event.is_starting && candidate.is_ending = event.is_ending
+              && candidate.is_adjacent_to_rmw = event.is_adjacent_to_rmw
               && candidate.is_adjacent_communication = event.is_adjacent_communication
               && candidate.need_communication = event.need_communication)
             events
@@ -301,6 +306,7 @@ let merge_events event next =
     is_no_return = event.is_no_return || next.is_no_return;
     is_starting = event.is_starting || next.is_starting;
     is_ending = event.is_ending || next.is_ending;
+    is_adjacent_to_rmw = event.is_adjacent_to_rmw || next.is_adjacent_to_rmw;
     is_adjacent_communication = event.is_adjacent_communication || next.is_adjacent_communication;
     need_communication = event.need_communication || next.need_communication;
   }
@@ -328,6 +334,50 @@ let merge_event_sets sets =
 
 let merge_event_inter (Inter sets) = Inter (merge_event_sets sets)
 
+let is_rmw = function
+  | Rel (Inter relations) ->
+      List.exists
+        (fun (relation : prim_rel) ->
+          match relation with Prim ("rmw" | "rmw-noret") -> true | _ -> false)
+        relations
+  | Set _ -> false
+
+let is_amo_or_rmw item =
+  is_rmw item
+  ||
+  match item with
+  | Rel (Inter relations) ->
+      List.exists
+        (fun (relation : prim_rel) ->
+          match relation with Prim "amo" -> true | _ -> false)
+        relations
+  | Set _ -> false
+
+let is_communication = function
+  | Rel (Inter relations) -> List.exists (fun (relation : prim_rel) -> match relation with
+      | Prim ("rf" | "fr" | "co") -> true | _ -> false) relations
+  | Set _ -> false
+
+(* Attach adjacency while constructing the source IR, including named relations. *)
+let mark_rmw_adjacency items =
+  let rec mark first previous_is_rmw previous_communication = function
+    | [] -> []
+    | item :: rest ->
+        let adjacent = previous_is_rmw
+          || match rest with next :: _ -> is_amo_or_rmw next | [] -> false in
+        let communication = match first,rest with
+          | true,next :: _ -> is_communication next
+          | _,[] -> previous_communication
+          | _ -> false in
+        let marked = match item with
+          | Set (Inter atoms) -> Set (Inter (List.map (function
+              | Event event -> Event { event with is_adjacent_to_rmw = adjacent || event.is_adjacent_to_rmw;
+                  is_adjacent_communication = communication }
+              | atom -> atom) atoms))
+          | _ -> item in
+        marked :: mark false (is_amo_or_rmw item) (is_communication item) rest in
+  mark true false false items
+
 (* Compression *)
 
 let compress_seq (l : seq_item list) : seq_item list =
@@ -343,6 +393,7 @@ let compress_seq (l : seq_item list) : seq_item list =
          | acc, Rel r -> Rel r :: acc)
        []
   |> List.rev
+  |> mark_rmw_adjacency
 
 let compress : seq_item seq union -> seq_item seq union =
   let rec compress_set : prim_set -> prim_set = function
@@ -422,6 +473,7 @@ let set_union_l : set_nf list -> set_nf = union_l
 let rel_seq_l : rel_nf list -> rel_nf = function
   | [] -> raise (Invalid_argument "Sequence of empty list")
   | x :: xs -> List.fold_left seq_of_unions x xs
+      |> map_union (fun (Seq items) -> Seq (mark_rmw_adjacency items))
 
 let set_inter_l : set_nf list -> set_nf =
  fun l -> List.fold_right set_inter l universe_set
@@ -620,7 +672,7 @@ let pp_event_flags fmt event =
   let requirements =
     (if event.need_communication then ["need_communication"] else [])
     @ (if event.is_adjacent_communication then ["is_adjacent_communication"] else [])
-    in
+    @ (if event.is_adjacent_to_rmw then ["is_adjacent_to_rmw"] else []) in
   if requirements <> [] then Format.fprintf fmt "{%s}" (String.concat "," requirements)
 
 let rec pp_prim_set fmt =
@@ -711,11 +763,6 @@ let expand_trailing_po nf =
       | _ -> Seq items)
     nf
 
-let is_communication = function
-  | Rel (Inter relations) -> List.exists (fun (relation : prim_rel) -> match relation with
-      | Prim ("rf" | "fr" | "co") -> true | _ -> false) relations
-  | Set _ -> false
-
 (* Mark source boundaries before RMW expansion changes the endpoint shape. *)
 let mark_boundaries nf =
   let mark starting = function
@@ -727,7 +774,6 @@ let mark_boundaries nf =
           | _ -> false in
         Set (Inter (List.map (function
           | Event event -> Event { event with
-              is_adjacent_communication = (match rest with next :: _ -> is_communication next | [] -> false);
               is_starting = starting || event.is_starting;
               is_ending = not starting || event.is_ending;
               need_communication = need_communication || event.need_communication }

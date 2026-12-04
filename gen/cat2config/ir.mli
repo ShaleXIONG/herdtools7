@@ -42,6 +42,7 @@ type event = {
   is_no_return : bool;
   is_starting : bool;
   is_ending : bool;
+  is_adjacent_to_rmw : bool;
   (* Communication adjacency at a clause boundary only. *)
   is_adjacent_communication : bool;
   (* Source-boundary requirements, retained through event expansion. *)
@@ -66,6 +67,8 @@ type prim_set =
 and seq_item = Set of prim_set inter | Rel of prim_rel inter
 and set_nf = prim_set inter union
 and rel_nf = seq_item seq union
+
+val is_rmw : seq_item -> bool
 
 include
   Normalization.S

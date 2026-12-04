@@ -536,7 +536,10 @@ let rec fold_with_rest (f : 'acc -> 'a -> 'a list -> 'acc) (acc : 'acc) :
       fold_with_rest f acc xs
 
 let resolve_predicates nfs =
-  let source_set set = set in
+  let source_set (Ir.Inter atoms) = Ir.Inter (List.map (function
+    | Ir.Event event -> Ir.Event { event with is_adjacent_to_rmw = false; is_adjacent_communication = false }
+    | atom -> atom) atoms) in
+
   let final_set items =
     match List.rev items with Ir.Set set :: _ -> Some set | _ -> None
   in
