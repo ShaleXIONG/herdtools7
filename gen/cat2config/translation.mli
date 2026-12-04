@@ -16,7 +16,7 @@
 
 type relax (* Type of diy relaxations with predicates *)
 
-type prune = Rmw | PosW | Dpctrl | DsbOb
+type prune = Rmw | PosW | Dpctrl | DsbOb | CommunicationObs
 val prune_all : prune list
 
 val pp_relax : relax -> string

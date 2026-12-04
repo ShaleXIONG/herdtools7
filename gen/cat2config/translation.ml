@@ -28,9 +28,9 @@ end
 module E = Edge.Make (EdgeConfig) (A : Fence.S) (A : Atom.S)
 module R = Relax.Make (A) (E)
 
-type prune = Rmw | PosW | Dpctrl | DsbOb
+type prune = Rmw | PosW | Dpctrl | DsbOb | CommunicationObs
 
-let prune_all = [Rmw; PosW; Dpctrl; DsbOb]
+let prune_all = [Rmw; PosW; Dpctrl; DsbOb; CommunicationObs]
 
 let merge_dir_opt d1 d2 =
   let open Code in
@@ -304,7 +304,7 @@ type relax = (string, relax_item) Ast.t
 
 (* Predicate ASTs remain opaque while plain edges pass through the concrete,
    prune, and refold stages. *)
-type 'edge predicate_edge = Plain of 'edge | Predicate of relax [@@warning "-37"]
+type 'edge predicate_edge = Plain of 'edge | Predicate of relax
 
 (* [concrete_relax] contains only concrete plain edges and is the input to
    pruning and macro refolding. *)
@@ -971,7 +971,54 @@ let filter_unsupported_relations =
     | Prim ("sca-class" | "intervening") -> false
     | _ -> true)
 
-let translate_seq (Seq l : seq_item Ir.seq) :
+let communication_boundaries items =
+  let endpoint_needs flag = function
+    | Ir.Set (Ir.Inter atoms) :: _ -> List.exists (function
+        | Ir.Event event -> flag event | _ -> false) atoms
+    | _ -> false in
+  endpoint_needs (fun event -> event.Ir.is_starting && event.Ir.need_communication) items,
+  endpoint_needs (fun event -> event.Ir.is_ending && event.Ir.need_communication) (List.rev items),
+  endpoint_needs (fun event -> event.Ir.is_starting && event.Ir.is_adjacent_to_rmw
+    && event.Ir.kind <> Some Ir.Imp) items
+
+let resolve_start_end_event ~prune items relax =
+  let after_observation =
+    Ast.Predicate
+      ( "after",
+        Ast.Choice
+          [ Ast.One (Macro "ExpObs"); Ast.One (Concrete E.(plain_edge Hat)) ] ) in
+  let optional_hat = Predicate (Ast.Opt (Ast.One (Concrete E.(plain_edge Hat)))) in
+  let prefix,suffix,rmw_prefix = communication_boundaries items in
+  let adjacent_communication = function
+    | Ir.Set (Ir.Inter atoms) :: _ -> List.exists (function
+        | Ir.Event event -> event.is_adjacent_communication | _ -> false) atoms
+    | _ -> false in
+  let starting_communication = adjacent_communication items in
+  let ending_communication = adjacent_communication (List.rev items) in
+  let observation_mode = List.mem CommunicationObs prune in
+  let add_if condition item items = if condition then item :: items else items in
+  let add_start relax =
+    []
+    |> add_if (observation_mode && starting_communication) relax
+    |> add_if (observation_mode && not starting_communication && prefix && not rmw_prefix)
+      (Predicate (Ast.One (Macro "ExpObs")) :: relax)
+    |> add_if (observation_mode && not starting_communication && prefix && rmw_prefix)
+      (Predicate (Ast.Choice [Ast.One (Macro "Hat"); Ast.One (Macro "ExpObs")]) :: relax)
+    |> add_if (observation_mode && not starting_communication && not prefix && rmw_prefix)
+      (optional_hat :: relax)
+    |> (function [] -> [relax] | start -> start) in
+  let add_end relax =
+    []
+    |> add_if (observation_mode && ending_communication) relax
+    |> add_if (observation_mode && suffix && not ending_communication)
+      (Predicate after_observation :: relax)
+    |> (function [] -> [relax] | ending -> ending) in
+  let map_relaxation_boundaries relaxs =
+    List.concat_map add_start relaxs
+    |> List.concat_map (fun relax -> List.map List.rev (add_end (List.rev relax))) in
+  map_relaxation_boundaries [relax]
+
+let translate_seq ~prune (Seq l : seq_item Ir.seq) :
     concrete_relax list =
   let complete starting = function
     | Ir.Rel _ :: _ as items ->
@@ -1038,7 +1085,8 @@ let translate_seq (Seq l : seq_item Ir.seq) :
       (l @ [ Ir.Set explicit_memory ])
   in
   if st.core = [] then
-    List.map (fun path -> path.relax) st.paths
+    List.concat_map (fun path ->
+      resolve_start_end_event ~prune l path.relax) st.paths
   else []
 
 let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
@@ -1053,7 +1101,7 @@ let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
   let nf = Ir.compress nf |> Ir.mark_boundaries in
   let nf = if List.mem Rmw prune then nf else Ir.expand_rmw nf in
   let relaxs =
-    List.fold_left (fun acc seq -> acc @ translate_seq seq) [] (Ir.get_union nf)
+    List.fold_left (fun acc seq -> acc @ translate_seq ~prune seq) [] (Ir.get_union nf)
   in
   let relaxs = List.sort_uniq compare relaxs in
   let relaxs = if List.mem PosW prune then prune_pow_w_relaxes relaxs else relaxs in

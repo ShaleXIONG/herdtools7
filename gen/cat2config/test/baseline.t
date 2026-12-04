@@ -127,3 +127,36 @@ Pos*W pruning
   [Q,[LxSx|Amo.Safe],Po*W*,[LxSx|Amo.Safe]?]
   [[LxSx|Amo.Safe]?,Po**R,[LxSx|Amo.Safe],L]
   [[LxSx|Amo.Safe]?,Po**W,L]
+
+Communication pruning
+  $ mcat2config7 -prune communication --set-libdir ./libdir --let lwfs libdir/aarch64.cat
+  Pos*W
+  [Pos*R,[LxSx|Amo.Safe]]
+  [Hat?,[LxSx|Amo.Safe],Pos*R,[LxSx|Amo.Safe]]
+  [Hat?,[LxSx|Amo.Safe],Pos*W]
+  $ mcat2config7 -prune communication --set-libdir ./libdir --let aob libdir/aarch64.cat
+  [Hat?,[LxSx|Amo.Safe]]
+  [Hat?,[LxSx|Amo.Safe],PosWR,A,[LxSx|Amo.Safe]?]
+  [Hat?,[LxSx|Amo.Safe],PosWR,Q,[LxSx|Amo.Safe]?]
+  $ mcat2config7 -prune communication --set-libdir ./libdir --let bob libdir/aarch64.cat
+  [ExpObs,DMB.SY***,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [[Hat|ExpObs],[LxSx|Amo.Safe],DMB.SY***,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [DMB.LD*R*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [Hat?,[LxSx|Amo.SafeNoReturn],DMB.LD*W*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  DMB.ST*WW
+  [DMB.ST*WR,[LxSx|Amo.Safe]]
+  [Hat?,[LxSx|Amo.Safe],DMB.ST*WR,[LxSx|Amo.Safe]]
+  [Hat?,[LxSx|Amo.Safe],DMB.ST*WW]
+  [ExpObs,Po**R,A,Amo.Safe,L,Po*W*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [Hat?,A,Amo.Safe,L,Po*W*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [[Hat|ExpObs],[LxSx|Amo.Safe],Po**R,A,Amo.Safe,L,Po*W*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [L,Po*WR,A,[LxSx|Amo.Safe]?]
+  [Hat?,[LxSx|Amo.Safe],L,Po*WR,A,[LxSx|Amo.Safe]?]
+  [A,Po*R*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [Hat?,A,[LxSx|Amo.Safe],Po*W*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [Q,Po*R*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [Hat?,Q,[LxSx|Amo.Safe],Po*W*,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
+  [ExpObs,Po**R,[LxSx|Amo.Safe],L]
+  [ExpObs,Po**W,L]
+  [[Hat|ExpObs],[LxSx|Amo.Safe],Po**R,[LxSx|Amo.Safe],L]
+  [[Hat|ExpObs],[LxSx|Amo.Safe],Po**W,L]
