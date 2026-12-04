@@ -15,7 +15,6 @@ aarch64.cat
 aarch64hwreqs.cat
   $ mcat2config7 --set-libdir ./libdir --let DSB-ob libdir/aarch64.cat
   DSB.SY***
-  DSB.LD*R*
   DSB.ST*W*
   $ mcat2config7 --set-libdir ./libdir --let IFB-ob libdir/aarch64.cat
   [DpCtrl,ISB]
@@ -23,7 +22,6 @@ aarch64hwreqs.cat
   [DpAddr,ISB***]
   [DpAddrCsel,ISB***]
   [DSB.SY***,ISB]
-  [DSB.LD*R*,ISB]
   [DSB.ST*W*,ISB]
   $ mcat2config7 --set-libdir ./libdir --let dob libdir/aarch64.cat
   DpAddr
@@ -34,7 +32,7 @@ aarch64hwreqs.cat
   [DpData*W,PosWR]
   $ mcat2config7 --set-libdir ./libdir --let pob libdir/aarch64.cat
   DpAddrCsel*W
-  DpDataCsel
+  DpDataCsel*W
   DpCtrlCsel*W
   [DpAddrCsel,Po**W]
   $ mcat2config7 --set-libdir ./libdir --let aob libdir/aarch64.cat
@@ -42,27 +40,16 @@ aarch64hwreqs.cat
   Amo
   [LxSx,PosWR,A]
   [Amo,PosWR,A]
-  [LxSx,PosWR,A,Amo]
-  [Amo,PosWR,A,Amo]
   [LxSx,PosWR,Q]
   [Amo,PosWR,Q]
-  [LxSx,PosWR,Q,Amo]
-  [Amo,PosWR,Q,Amo]
   $ mcat2config7 --set-libdir ./libdir --let bob libdir/aarch64.cat
   DMB.SY***
-  DMB.LD*R*
   DMB.ST*WW
-  [A,Amo,L,Po]
-  [L,Po,A]
-  [L,Po,A,Amo]
-  [Amo,L,Po,A]
-  [Amo,L,Po,A,Amo]
-  [A,Po]
-  [A,Amo,Po]
-  [Q,Po]
-  [Q,Amo,Po]
-  [Po,L]
-  [Po,Amo,L]
+  [A,Amo,L,Po*W*]
+  [L,Po*WR,A]
+  [A,Po*R*]
+  [Q,Po*R*]
+  [Po**W,L]
 aarch64deps.cat
   $ mcat2config7 --set-libdir ./libdir --let lwfs libdir/aarch64.cat
   Pos*W

@@ -22,8 +22,6 @@
   ### DSB-ob
   ## [M | DC.CVAU | IC]; po; [dsb.full]; po; [~((Imp & (TTD & M)) | (Imp & (Instr & R)))]
   -safe DSB.SY***
-  ## [((Exp & R) \ NoRet) | (Imp & (Tag & R))]; po; [dsb.ld]; po; [~((Imp & (TTD & M)) | (Imp & (Instr & R)))]
-  -safe DSB.LD*R*
   ## [Exp & W]; po; [dsb.st]; po; [~((Imp & (TTD & M)) | (Imp & (Instr & R)))]
   -safe DSB.ST*W*
   
@@ -37,7 +35,7 @@
   ## [Exp & R]; pick-addr-dep; [Exp & M]; po; [IFB]; po
   -safe [DpAddrCsel,ISB***]
   ## DSB-ob; [IFB]; po
-  -safe [DSB.SY***,ISB] [DSB.LD*R*,ISB] [DSB.ST*W*,ISB]
+  -safe [DSB.SY***,ISB] [DSB.ST*W*,ISB]
   
   ### dob
   ## addr
@@ -57,7 +55,7 @@
   ## pick-addr-dep; [(Exp & W) | HU | TLBI | DC.CVAU | IC]
   -safe DpAddrCsel*W
   ## pick-data-dep
-  -safe DpDataCsel
+  -safe DpDataCsel*W
   ## pick-ctrl-dep; [(Exp & W) | HU | TLBI | DC.CVAU | IC]
   -safe DpCtrlCsel*W
   ## pick-addr-dep; [Exp & M]; po; [(Exp & W) | HU]
@@ -67,23 +65,21 @@
   ## [Exp & M]; rmw; [Exp & M]
   -safe LxSx Amo
   ## [Exp & M]; rmw; lrs; [A | Q]
-  -safe [LxSx,PosWR,A] [Amo,PosWR,A] [LxSx,PosWR,A,Amo] [Amo,PosWR,A,Amo] [LxSx,PosWR,Q] [Amo,PosWR,Q] [LxSx,PosWR,Q,Amo] [Amo,PosWR,Q,Amo]
+  -safe [LxSx,PosWR,A] [Amo,PosWR,A] [LxSx,PosWR,Q] [Amo,PosWR,Q]
   
   ### bob
   ## [(Exp & M) | (Imp & (Tag & R))]; po; [dmb.full]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]
   -safe DMB.SY***
-  ## [(Exp & (R \ NoRet)) | (Imp & (Tag & R))]; po; [dmb.ld]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]
-  -safe DMB.LD*R*
   ## [Exp & W]; po; [dmb.st]; po; [(Exp & W) | (MMU & FAULT)]
   -safe DMB.ST*WW
   ## [range([A]; amo; [L])]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]
-  -safe [A,Amo,L,Po]
+  -safe [A,Amo,L,Po*W*]
   ## [L]; po; [A]
-  -safe [L,Po,A] [L,Po,A,Amo] [Amo,L,Po,A] [Amo,L,Po,A,Amo]
+  -safe [L,Po*WR,A]
   ## [A | Q]; po; [(Exp & M) | (Imp & (Tag & R)) | (MMU & FAULT)]
-  -safe [A,Po] [A,Amo,Po] [Q,Po] [Q,Amo,Po]
+  -safe [A,Po*R*] [Q,Po*R*]
   ## [(Exp & M) | (Imp & (Tag & R))]; po; [L]
-  -safe [Po,L] [Po,Amo,L]
+  -safe [Po**W,L]
   
   ### lwfs
   ## [(Exp & M) | (Imp & (Tag & R))]; (po & same-loc); [Exp & W]

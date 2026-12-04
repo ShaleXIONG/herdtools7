@@ -185,14 +185,28 @@ let apply_prim_set : partial_effect -> prim_set -> partial_effect option =
       (merge_atomo_opt eff.atom (Some a))
   in
   let open A.StructuredAtom in
+  let translate_plain eff = function
+    | Ir.Direction Ir.R -> build_dir_eff eff Code.R
+    | Ir.Direction Ir.W -> build_dir_eff eff Code.W
+    | Ir.Direction Ir.M -> Some { eff with explicit_mem = true }
+    | Ir.Acq_rel Ir.A ->
+        Option.bind (build_dir_eff eff Code.R) (fun eff ->
+            build_atom_eff eff (OrdinaryAccess `Acquire))
+    | Ir.Acq_rel Ir.Q ->
+        Option.bind (build_dir_eff eff Code.R) (fun eff ->
+            build_atom_eff eff (OrdinaryAccess `AcquirePC))
+    | Ir.Acq_rel Ir.L ->
+        Option.bind (build_dir_eff eff Code.W) (fun eff ->
+            build_atom_eff eff (OrdinaryAccess `Release))
+  in
   fun eff x ->
     match x with
-    | Prim "R" -> build_dir_eff eff Code.R
-    | Prim "W" -> build_dir_eff eff Code.W
-    | Prim "M" -> Some { eff with explicit_mem = true }
-    | Prim "A" -> build_atom_eff eff (OrdinaryAccess `Acquire)
-    | Prim "Q" -> build_atom_eff eff (OrdinaryAccess `AcquirePC)
-    | Prim "L" -> build_atom_eff eff (OrdinaryAccess `Release)
+    | Event { kind = Some Imp; _ } -> None
+    | Event { access = Any direction; _ } ->
+        translate_plain eff (Ir.Direction direction)
+    | Event { access = Plain direction; _ } ->
+        translate_plain eff direction
+    | Event { access = TTD _ | Tag _ | Instr _; _ } -> None
     | _ -> None
 
 let build_effect : partial_effect -> prim_set list -> partial_effect option =
@@ -231,16 +245,36 @@ let build_edge : partial_edge -> prim_rel list -> partial_edge option =
 
 let implied_constraints (l : prim_rel list) :
     prim_set list * prim_rel list * prim_set list =
-  let loc : prim_rel = Prim "loc" in
+  let loc : prim_rel = Prim "same-loc" in
   l
   |> List.map (fun (x : prim_rel) ->
       match x with
-      | Prim "fr" -> ([ Ir.Prim "R" ], [ loc ], [ Ir.Prim "W" ])
-      | Prim "rf" -> ([ Prim "W" ], [ loc ], [ Prim "R" ])
-      | Prim "co" -> ([ Prim "W" ], [ loc ], [ Prim "W" ])
-      | Prim "amo" -> ([ Prim "R" ], [ loc ], [ Prim "W" ])
-      | Prim "data" -> ([ Prim "R" ], [], [ Prim "W" ])
-      | Prim ("ctrl" | "addr") -> ([ Prim "R" ], [], [])
+      | Prim "fr" ->
+          ( [ Ir.Event { Ir.default_event with access = Any R } ],
+            [ loc ],
+            [ Ir.Event { Ir.default_event with access = Any W } ] )
+      | Prim "rf" ->
+          ( [ Event { Ir.default_event with access = Any W } ],
+            [ loc ],
+            [ Event { Ir.default_event with access = Any R } ] )
+      | Prim "co" ->
+          ( [ Event { Ir.default_event with access = Any W } ],
+            [ loc ],
+            [ Event { Ir.default_event with access = Any W } ] )
+      | Prim "amo" ->
+          ( [ Event { Ir.default_event with access = Any R } ],
+            [ loc ],
+            [ Event { Ir.default_event with access = Any W } ] )
+      | Prim ("rmw" | "rmw-noret") ->
+          ([], [ loc ], [])
+      (* These primitives stand for the standard aarch64deps.cat definitions:
+         data has explicit endpoints; addr and ctrl have an explicit source. *)
+      | Prim ("data" | "pick-data-dep") ->
+          ( [ Event { Ir.kind = Some Ir.Exp; access = Any R } ],
+            [],
+            [ Event { Ir.kind = Some Ir.Exp; access = Any W } ] )
+      | Prim ("ctrl" | "addr" | "pick-ctrl-dep" | "pick-addr-dep") ->
+          ([ Event { Ir.kind = Some Ir.Exp; access = Any R } ], [], [])
       | _ -> ([], [], []))
   |> List.fold_left
        (fun (x, y, z) (x', y', z') -> (x @ x', y @ y', z @ z'))
@@ -396,7 +430,7 @@ let filter_unsupported_relations =
     | _ -> true)
 
 let translate_seq (Seq l : seq_item Ir.seq) : relax list =
-  let l = [ Ir.Set (Inter [ Prim "M" ]) ] @ l @ [ Set (Inter [ Prim "M" ]) ] in
+  let l = [ Ir.Set (Inter [ Event Ir.default_event ]) ] @ l @ [ Set (Inter [ Event Ir.default_event ]) ] in
   let st =
     fold_with_rest
       (fun st item rest ->
@@ -440,8 +474,7 @@ let translate_seq (Seq l : seq_item Ir.seq) : relax list =
 let translate ~binding (nf : Ir.rel_nf) : relax list =
   Log.info (fun m -> m "Translating component of `%s`" binding);
   Log.debug (fun m -> m "`%s` expression:@.%a" binding Ir.pp_rel_nf nf);
-  let nf = Ir.expand_acq_rel nf in
-  Log.debug (fun m -> m "`%s` after expanding A/L:@.%a" binding Ir.pp_rel_nf nf);
+  let nf = Ir.compress nf in
   let nf = Ir.expand_domain_range nf in
   Log.debug (fun m ->
       m "`%s` after expanding domain/range:@.%a" binding Ir.pp_rel_nf nf);
