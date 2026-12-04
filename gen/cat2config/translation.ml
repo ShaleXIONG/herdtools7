@@ -208,7 +208,8 @@ let apply_prim_set : partial_effect -> prim_set -> partial_effect option =
   in
   fun eff x ->
     match x with
-    | Event { kind = Some Imp; _ } -> None
+    | Event { kind = Some Imp; _ } ->
+        Some { eff with explicit_mem = true }
     | Event { access = Any direction; _ } ->
         translate_plain eff (Ir.Direction direction)
     | Event { access = Plain direction; _ } ->
@@ -789,7 +790,7 @@ let resolve_events modes sd left right =
   let mode_enabled mode = match modes with
     | None -> false
     | Some modes -> List.mem mode modes in
-  let enabled event = event.Ir.kind = Some Ir.Exp && match event.Ir.access with
+  let enabled event = match event.Ir.access with
     | Ir.Tag _ -> mode_enabled Memtag
     | Ir.TTD _ -> mode_enabled Vmsa
     | Ir.Instr _ -> mode_enabled Ifetch

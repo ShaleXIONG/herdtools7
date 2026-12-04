@@ -11,3 +11,10 @@ Explicit tag accesses are enabled by MemTag.
   $ mcat2config7 --conf -mode memtag -prune rmw --let tag modes.cat
   ### tag
   -relax [T,PosWR,T]
+
+Implicit tag reads match ordinary backing accesses in both directions.
+
+  $ mcat2config7 --conf -mode memtag -prune rmw --let implicit modes.cat
+  ### implicit
+  -safe Po**W
+  -relax [Po**W,T]
