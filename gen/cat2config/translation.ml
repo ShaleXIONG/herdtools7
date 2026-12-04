@@ -28,9 +28,9 @@ end
 module E = Edge.Make (EdgeConfig) (A : Fence.S) (A : Atom.S)
 module R = Relax.Make (A) (E)
 
-type prune = Rmw | PosW
+type prune = Rmw | PosW | Dpctrl
 
-let prune_all = [Rmw; PosW]
+let prune_all = [Rmw; PosW; Dpctrl]
 
 let merge_dir_opt d1 d2 =
   let open Code in
@@ -653,6 +653,26 @@ let prune_pow_w_relaxes relaxs =
       | _ -> true)
     relaxs
 
+let prune_dpctrl_relaxes =
+  List.filter (fun relax ->
+      let has_dpctrl_w =
+        List.exists
+          (function
+            | Plain { E.edge = E.Dp (dp, _, Code.Dir Code.W); _ } -> begin
+                match A.pp_dp dp with "Ctrl" | "CtrlCsel" -> true | _ -> false
+              end
+            | Plain _ | Predicate _ -> false)
+          relax
+      in
+      let has_insert =
+        List.exists
+          (function
+            | Plain { E.edge = E.Insert _; _ } -> true
+            | Plain _ | Predicate _ -> false)
+          relax
+      in
+      not (has_dpctrl_w && has_insert))
+
 let annotation atom = E.{ edge = Id; a1 = Some atom; a2 = Some atom }
 
 let split_annotations item left right =
@@ -1014,6 +1034,7 @@ let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
   in
   let relaxs = List.sort_uniq compare relaxs in
   let relaxs = if List.mem PosW prune then prune_pow_w_relaxes relaxs else relaxs in
+  let relaxs = if List.mem Dpctrl prune then prune_dpctrl_relaxes relaxs else relaxs in
   fold_relaxes relaxs
 
 let pp_relax_item = function
