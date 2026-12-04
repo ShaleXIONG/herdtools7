@@ -220,7 +220,7 @@ let apply_prim_rel (ed : partial_edge) (r : prim_rel) : partial_edge option =
   if tedges <> [] && ed.tedges = None then Some { ed with tedges = Some tedges }
   else
     match r with
-    | Prim "loc" when ed.sd <> Some Code.Diff ->
+    | Prim ("loc" | "same-loc") when ed.sd <> Some Code.Diff ->
         Some { ed with sd = Some Code.Same }
     | Prim "ext" when ed.ie <> Some Code.Int ->
         Some { ed with ie = Some Code.Ext }
@@ -255,7 +255,26 @@ let concat_relax (relaxs : relax list) : relax =
       (function Ast.Seq items -> items | item -> [ item ])
       relaxs
   in
+  let items =
+    List.fold_right
+      (fun item items ->
+        match (item, items) with
+        | Ast.One (Concrete e1), Ast.One (Concrete e2) :: _
+          when E.is_id e1.edge && E.compare e1 e2 = 0 ->
+            items
+        | _ -> item :: items)
+      items []
+  in
   match items with [ item ] -> item | items -> Ast.Seq items
+
+(* For example, wrapping `Macro "Po"` with `L` and `A` produces the
+   relaxation `[L,Po,A]`. *)
+let split_annotations item left right =
+  let annotation atom =
+    Concrete E.{ edge = Id; a1 = Some atom; a2 = Some atom }
+  in
+  let annotations = function None -> [] | Some atom -> [ annotation atom ] in
+  annotations left @ [ item ] @ annotations right
 
 let try_match_edge (left : prim_set list) (core : seq_item list)
     (right : prim_set list) : relax list option =
@@ -319,24 +338,19 @@ let try_match_edge (left : prim_set list) (core : seq_item list)
     tedges
     |> List.concat_map (filter_tedge pedge.sd pedge.ie left.extr right.extr)
   in
-  let pp_macro name =
-    match (left.atom, right.atom) with
-    | None, None -> name
-    | a1, a2 ->
-        Format.sprintf "%s%s%s" name (E.pp_atom_option a1) (E.pp_atom_option a2)
-  in
   let relaxs =
     tedges
     |> List.map (fun (tedge : tedge) ->
-        let edges =
+        let item =
           match tedge.head with
-          | Macro name -> [ Macro (pp_macro name) ]
+          | Macro name -> Macro name
           | Concrete edge ->
-              let edge = E.{ edge; a1 = left.atom; a2 = right.atom } in
+              let edge = E.{ edge; a1 = None; a2 = None } in
               let edge = set_src left.extr edge in
               let edge = set_tgt right.extr edge in
-              [ Concrete edge ]
+              Concrete edge
         in
+        let edges = split_annotations item left.atom right.atom in
         let edges =
           match tedge.insert with
           | None -> edges
@@ -359,6 +373,27 @@ let rec fold_with_rest (f : 'acc -> 'a -> 'a list -> 'acc) (acc : 'acc) :
   | x :: xs ->
       let acc = f acc x xs in
       fold_with_rest f acc xs
+
+let filter_relations f (Ir.Union seqs) =
+  Ir.Union
+    (List.map
+       (fun (Ir.Seq items) ->
+         Ir.Seq
+           (List.filter_map
+              (function
+                | Ir.Rel (Inter rs) -> begin
+                    match List.filter f rs with
+                    | [] -> None
+                    | rs -> Some (Ir.Rel (Inter rs))
+                  end
+                | item -> Some item)
+              items))
+       seqs)
+
+let filter_unsupported_relations =
+  filter_relations (function
+    | Prim ("sca-class" | "intervening") -> false
+    | _ -> true)
 
 let translate_seq (Seq l : seq_item Ir.seq) : relax list =
   let l = [ Ir.Set (Inter [ Prim "M" ]) ] @ l @ [ Set (Inter [ Prim "M" ]) ] in
@@ -410,6 +445,7 @@ let translate ~binding (nf : Ir.rel_nf) : relax list =
   let nf = Ir.expand_domain_range nf in
   Log.debug (fun m ->
       m "`%s` after expanding domain/range:@.%a" binding Ir.pp_rel_nf nf);
+  let nf = filter_unsupported_relations nf in
   let relaxs =
     List.fold_left (fun acc seq -> acc @ translate_seq seq) [] (Ir.get_union nf)
   in
