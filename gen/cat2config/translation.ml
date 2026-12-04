@@ -28,6 +28,10 @@ end
 module E = Edge.Make (EdgeConfig) (A : Fence.S) (A : Atom.S)
 module R = Relax.Make (A) (E)
 
+type prune = Rmw
+
+let prune_all = [Rmw]
+
 let merge_dir_opt d1 d2 =
   let open Code in
   match (d1, d2) with
@@ -675,7 +679,7 @@ let translate_seq (Seq l : seq_item Ir.seq) :
     List.map (fun path -> path.relax) st.paths
   else []
 
-let translate ~binding (nf : Ir.rel_nf) : relax list =
+let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
   Log.info (fun m -> m "Translating component of `%s`" binding);
   Log.debug (fun m -> m "`%s` expression:@.%a" binding Ir.pp_rel_nf nf);
   let nf = Ir.compress nf in
@@ -685,7 +689,7 @@ let translate ~binding (nf : Ir.rel_nf) : relax list =
       m "`%s` after expanding domain/range:@.%a" binding Ir.pp_rel_nf nf);
   let nf = filter_unsupported_relations nf in
   let nf = Ir.compress nf |> Ir.mark_boundaries in
-  let nf = Ir.expand_rmw nf in
+  let nf = if List.mem Rmw prune then nf else Ir.expand_rmw nf in
   let relaxs =
     List.fold_left (fun acc seq -> acc @ translate_seq seq) [] (Ir.get_union nf)
   in

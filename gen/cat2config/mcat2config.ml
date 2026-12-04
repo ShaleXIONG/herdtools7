@@ -26,6 +26,7 @@ module Opts = struct
     dump : StringSet.t;
     log : (string * Logs.level option) list;
     conf : bool;
+    prune : Translation.prune list;
   }
 
   let valid_dump_opts = [ "tree"; "origin" ]
@@ -71,6 +72,7 @@ module Opts = struct
     let dump = ref StringSet.empty in
     let log = ref [] in
     let conf = ref false in
+    let prune = ref [] in
     let valid_srcs = Logs.Src.list () |> List.map Logs.Src.name in
     let log_opt_msg =
       Format.sprintf "<%s>  Fine-grained logging control for specific modules."
@@ -99,6 +101,13 @@ module Opts = struct
         ( "--log",
           Arg.String (fun s -> log := parse_log_opt s :: !log),
           log_opt_msg );
+        ( "-prune",
+          Arg.Symbol
+            ( ["all"; "rmw"], function
+              | "all" -> prune := Translation.prune_all
+              | "rmw" -> prune := Translation.Rmw :: !prune
+              | _ -> assert false ),
+          "  Enable the selected relaxation pruning pass." );
         ( "--conf",
           Arg.Unit (fun () -> conf := true),
           " Causes the tool to print its output in diy7 configuration file \
@@ -128,6 +137,7 @@ module Opts = struct
         dump = !dump;
         log = !log;
         conf = !conf;
+        prune = !prune;
       }
     in
     (opts, file_path)
@@ -209,7 +219,7 @@ let run ~(opts : Opts.t) (tree : AST.ins list) =
                Format.printf "(%s)@.  %a@." var Ir.pp_rel_nf compressed);
             let translated =
               List.map (fun (nf,ast_e) ->
-                (Translation.translate ~binding:var nf,ast_e)) nfs in
+                (Translation.translate ~prune:opts.prune ~binding:var nf,ast_e)) nfs in
             Some (var, translated))
   in
   if opts.conf then
