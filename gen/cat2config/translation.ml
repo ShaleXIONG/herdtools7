@@ -297,7 +297,7 @@ let implied_constraints (l : prim_rel list) :
        (fun (x, y, z) (x', y', z') -> (x @ x', y @ y', z @ z'))
        ([], [], [])
 
-type relax_item = Concrete of E.edge | Macro of string [@@warning "-37"]
+type relax_item = Concrete of E.edge | Macro of string
 
 (* [relax] is the final factored form consumed by the pretty-printer. *)
 type relax = (string, relax_item) Ast.t
@@ -313,6 +313,51 @@ type concrete_relax = E.edge predicate_edge list
 (* [macro_relax] is macro-capable: its plain edges have been wrapped as
    [Concrete] and may subsequently be replaced with [Macro] leaves. *)
 
+
+type macro_relax = relax_item predicate_edge list
+
+module PredicateShapeMap = Map.Make (struct
+  type t = int * (int * relax) list
+  let compare = compare
+end)
+
+let compare_relax_item lhs rhs =
+  match (lhs, rhs) with
+  | Concrete lhs, Concrete rhs -> E.compare lhs rhs
+  | Concrete _, Macro _ -> -1
+  | Macro _, Concrete _ -> 1
+  | Macro lhs, Macro rhs -> String.compare lhs rhs
+
+let rec compare_relax lhs rhs =
+  let rank = function
+    | Ast.One _ -> 0
+    | Ast.Opt _ -> 1
+    | Ast.Seq _ -> 2
+    | Ast.Choice _ -> 3
+    | Ast.Predicate _ -> 4
+  in
+  match Base.Misc.int_compare (rank lhs) (rank rhs) with
+  | 0 -> begin
+      match (lhs, rhs) with
+      | Ast.One lhs, Ast.One rhs -> compare_relax_item lhs rhs
+      | Ast.Opt lhs, Ast.Opt rhs -> compare_relax lhs rhs
+      | Ast.Seq lhs, Ast.Seq rhs | Ast.Choice lhs, Ast.Choice rhs ->
+          List.compare compare_relax lhs rhs
+      | Ast.Predicate (lpred, lrelax), Ast.Predicate (rpred, rrelax) ->
+          Base.Misc.pair_compare String.compare compare_relax (lpred, lrelax)
+            (rpred, rrelax)
+      | _, _ -> assert false
+    end
+  | order -> order
+
+let compare_folded_edge lhs rhs =
+  match (lhs, rhs) with
+  | Plain lhs, Plain rhs -> compare_relax_item lhs rhs
+  | Plain _, Predicate _ -> -1
+  | Predicate _, Plain _ -> 1
+  | Predicate lhs, Predicate rhs -> compare_relax lhs rhs
+
+let compare_folded_relax = List.compare compare_folded_edge
 
 let concat_relax (relaxs : relax list) : relax =
   let items =
@@ -334,6 +379,113 @@ let concat_relax (relaxs : relax list) : relax =
 
 (* For example, wrapping `Macro "Po"` with `L` and `A` produces the
    relaxation `[L,Po,A]`. *)
+let insert_choice prefix choice suffix =
+  prefix @ List.map (fun edge -> Plain (Concrete edge)) choice @ suffix
+
+let find_sized_window_with_prefix_suffix size predicate list =
+  let rec take count window = function
+    | suffix when count = 0 -> Some (List.rev window, suffix)
+    | [] -> None
+    | item :: suffix -> take (count - 1) (item :: window) suffix
+  in
+  let rec do_rec rev_prefix = function
+    | [] -> None
+    | item :: suffix as list -> (
+        match take size [] list with
+        | None -> None
+        | Some (window, suffix_after_window) ->
+            let prefix = List.rev rev_prefix in
+            if predicate prefix window suffix_after_window then
+              Some (prefix, suffix_after_window)
+            else do_rec (item :: rev_prefix) suffix)
+  in
+  if size <= 0 then invalid_arg "find_sized_window_with_prefix_suffix"
+  else do_rec [] list
+
+(* All choices have the same size. For each relaxation, consider every
+   position where a choice could occur and retain its surrounding prefix and
+   suffix. The window itself need not be inspected: rebuilding the relaxation
+   with every choice and finding all of them in [relaxs] proves that the full
+   macro family occurs in this context. Return the first such context. *)
+let find_common_prefix_suffix choices relaxs =
+  let size = List.length (R.Set.choose choices) in
+  let relax_table = Hashtbl.create (List.length relaxs) in
+  List.iter (fun relax -> Hashtbl.replace relax_table relax ()) relaxs;
+  List.find_map
+    (fun relax ->
+      find_sized_window_with_prefix_suffix size
+        (fun prefix _window suffix ->
+          R.Set.for_all
+            (fun choice ->
+              Hashtbl.mem relax_table (insert_choice prefix choice suffix))
+            choices)
+        relax)
+    relaxs
+
+let replace_macro_once name choices relaxs =
+  let candidate = find_common_prefix_suffix choices relaxs in
+  match candidate with
+  | None -> None
+  | Some (prefix, suffix) ->
+      let matched = Hashtbl.create (R.Set.cardinal choices) in
+      let () =
+        R.Set.fold
+          (fun choice () ->
+            Hashtbl.replace matched (insert_choice prefix choice suffix) ())
+          choices ()
+      in
+      let replacement = prefix @ (Plain (Macro name) :: suffix) in
+      let relaxs =
+        List.filter (fun relax -> not (Hashtbl.mem matched relax)) relaxs
+      in
+      Some (List.sort compare_folded_relax (replacement :: relaxs))
+
+let fold_macro (name, choices) relaxs =
+  let rec do_rec relaxs =
+    match replace_macro_once name choices relaxs with
+    | None -> relaxs
+    | Some relaxs -> do_rec relaxs
+  in
+  do_rec relaxs
+
+let fold_macros =
+  (* Fold broader macros first so smaller overlapping expansions do not consume
+     their alternatives. Prefer more choices; lexical order makes equal
+     candidates deterministic. *)
+  let priority (name, choices) = (-R.Set.cardinal choices, name) in
+  let macro_entries =
+    R.MacroTable.fold_wildcard
+      (fun name relaxs entries ->
+        match relaxs with
+        | [] -> assert false
+        | choice :: choices ->
+            let size = List.length choice in
+            assert (size > 0);
+            assert (
+              List.for_all (fun choice -> List.length choice = size) choices);
+            (name, R.Set.of_list relaxs) :: entries)
+      []
+    |> List.sort (fun lhs rhs ->
+        Base.Misc.pair_compare Base.Misc.int_compare String.compare (priority lhs)
+          (priority rhs))
+  in
+  fun relaxs ->
+    List.fold_left
+      (fun relaxs entry -> fold_macro entry relaxs)
+      relaxs macro_entries
+
+let unfold_macro =
+  let macros =
+    R.MacroTable.fold_wildcard
+      (fun name relaxs macros ->
+        StringMap.add name (R.Set.of_list relaxs) macros)
+      StringMap.empty
+  in
+  fun name ->
+    match StringMap.find_opt name macros with
+        | Some relaxs -> R.Set.elements relaxs
+        | None -> Warn.fatal "Unknown macro %s" name
+
 (* Reconstruct choices and optional items from flat alternatives so that
    [pp_relax] prints, for example, `[A|Q]` instead of separate `A` and `Q`
    relaxations. *)
@@ -407,6 +559,46 @@ let factor_relaxes relaxs =
         | None -> relaxs)
   in
   do_rec relaxs
+
+let macro_relax_to_ast relax =
+  List.map
+    (function Plain item -> Ast.One item | Predicate relax -> relax)
+    relax
+  |> concat_relax
+
+let fold_relaxes relaxs =
+  let macro_relaxs : macro_relax list =
+    List.map
+      (List.map (function
+        | Plain edge -> Plain (Concrete edge)
+        | Predicate relax -> Predicate relax))
+      relaxs
+  in
+  let predicate_shape relax =
+    let _, predicates =
+      List.fold_left
+        (fun (position,predicates) -> function
+          | Plain _ -> (position + 1,predicates)
+          | Predicate predicate ->
+              (position,(position,predicate) :: predicates))
+        (0,[]) relax in
+    match predicates with
+    | [] -> (0,[])
+    (* The fold prepends predicates, so restore their source order. *)
+    | predicates -> (List.length relax,List.rev predicates) in
+  let groups =
+    List.fold_left
+      (fun groups relax ->
+        PredicateShapeMap.update (predicate_shape relax)
+          (function
+            | None -> Some [relax]
+            | Some relaxs -> Some (relax :: relaxs))
+          groups)
+      PredicateShapeMap.empty macro_relaxs in
+  PredicateShapeMap.bindings groups
+  |> List.concat_map (fun (_,relaxs) -> fold_macros relaxs)
+  |> List.sort compare_folded_relax
+  |> List.map macro_relax_to_ast |> factor_relaxes
 
 let annotation atom = E.{ edge = Id; a1 = Some atom; a2 = Some atom }
 
@@ -573,7 +765,7 @@ let try_match_edge
     |> List.concat_map (fun (tedge : tedge) ->
         let head_relaxs =
           match tedge.head with
-          | Macro name -> R.parse_expand_relaxs (Ast.One name)
+          | Macro name -> unfold_macro name
           | Concrete edge ->
               let edge = E.{ edge; a1 = None; a2 = None } in
               let edge = set_src left.extr edge in
@@ -768,10 +960,7 @@ let translate ~prune ~binding (nf : Ir.rel_nf) : relax list =
     List.fold_left (fun acc seq -> acc @ translate_seq seq) [] (Ir.get_union nf)
   in
   let relaxs = List.sort_uniq compare relaxs in
-  List.map (fun relax ->
-    List.map (function Plain edge -> Ast.One (Concrete edge)
-      | Predicate item -> item) relax |> concat_relax) relaxs
-  |> factor_relaxes
+  fold_relaxes relaxs
 
 let pp_relax_item = function
   | Concrete edge -> E.pp_edge edge
