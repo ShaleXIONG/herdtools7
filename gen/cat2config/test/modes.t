@@ -10,4 +10,4 @@ Explicit tag accesses are enabled by MemTag.
 
   $ mcat2config7 --conf -mode memtag -prune rmw --let tag modes.cat
   ### tag
-  -safe [T,PosWR,T]
+  -relax [T,PosWR,T]

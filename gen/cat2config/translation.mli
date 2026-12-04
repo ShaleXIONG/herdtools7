@@ -18,10 +18,14 @@ type relax (* Type of diy relaxations with predicates *)
 
 type mode = Memtag | Vmsa | Ifetch
 
+type output
+type output_kind = Safe | Relax
+
 type prune = Rmw | PosW | Dpctrl | DsbOb | CommunicationObs | CommunicationState
 val prune_all : prune list
 
-val pp_relax : relax -> string
+val output_kind : output -> output_kind
+val pp_output : output -> string
 
 val resolve_predicates : Ir.rel_nf list -> Ir.rel_nf list
 
@@ -30,4 +34,4 @@ val resolve_predicates : Ir.rel_nf list -> Ir.rel_nf list
    Each relaxation from this list is to be interpreted as a stand-alone,
    alternative representation, out of possibly many, of the input relation.
  *)
-val translate : modes:mode list option -> prune:prune list -> binding:string -> Ir.rel_nf -> relax list
+val translate : modes:mode list option -> prune:prune list -> binding:string -> Ir.rel_nf -> output list

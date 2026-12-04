@@ -31,6 +31,7 @@ module R = Relax.Make (A) (E)
 type prune = Rmw | PosW | Dpctrl | DsbOb | CommunicationObs | CommunicationState
 
 type mode = Memtag | Vmsa | Ifetch
+type output_kind = Safe | Relax
 
 let prune_all = [Rmw; PosW; Dpctrl; DsbOb; CommunicationObs]
 
@@ -304,6 +305,7 @@ type relax_item = Concrete of E.edge | Macro of string
 
 (* [relax] is the final factored form consumed by the pretty-printer. *)
 type relax = (string, relax_item) Ast.t
+type output = { kind : output_kind; relax : relax }
 
 (* Predicate ASTs remain opaque while plain edges pass through the concrete,
    prune, and refold stages. *)
@@ -1138,7 +1140,19 @@ let translate_seq ~modes ~prune (Seq l : seq_item Ir.seq) :
       resolve_start_end_event ~prune l path.relax) st.paths
   else []
 
-let translate ~modes ~prune ~binding (nf : Ir.rel_nf) : relax list =
+let split_safe_relax relaxs =
+  let rec has_memtag_predicate = function
+    | Ast.Predicate ("with", _)
+    | Ast.Predicate ("state", Ast.One (Macro ("ImpTagR" | "ImpTagW"))) -> true
+    | Ast.Opt item | Ast.Predicate (_, item) -> has_memtag_predicate item
+    | Ast.Seq items | Ast.Choice items -> List.exists has_memtag_predicate items
+    | Ast.One _ -> false in
+  List.partition (fun relax ->
+    not (List.exists (function
+      | Plain edge -> edge = annotation A.StructuredAtom.MemoryTagAccess
+      | Predicate item -> has_memtag_predicate item) relax)) relaxs
+
+let translate ~modes ~prune ~binding (nf : Ir.rel_nf) : output list =
   Log.info (fun m -> m "Translating component of `%s`" binding);
   Log.debug (fun m -> m "`%s` expression:@.%a" binding Ir.pp_rel_nf nf);
   let nf = Ir.compress nf in
@@ -1156,10 +1170,14 @@ let translate ~modes ~prune ~binding (nf : Ir.rel_nf) : relax list =
   let relaxs = if List.mem PosW prune then prune_pow_w_relaxes relaxs else relaxs in
   let relaxs = if List.mem Dpctrl prune then prune_dpctrl_relaxes relaxs else relaxs in
   let relaxs = if List.mem DsbOb prune then prune_dsb_ob_relaxes relaxs else relaxs in
-  fold_relaxes relaxs
+  let safe,mode = split_safe_relax relaxs in
+  let finish kind relaxs = List.map (fun relax -> {kind;relax}) (fold_relaxes relaxs) in
+  finish Safe safe @ finish Relax mode
 
 let pp_relax_item = function
   | Concrete edge -> E.pp_edge edge
   | Macro name -> name
 
-let pp_relax relax = Ast.pp Base.Misc.identity pp_relax_item relax
+let output_kind (output : output) = output.kind
+let pp_output (output : output) =
+  Ast.pp Base.Misc.identity pp_relax_item output.relax
