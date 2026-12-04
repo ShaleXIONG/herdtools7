@@ -16,18 +16,18 @@
   -safe [[LxSx|Amo.Safe],PosWR,[LxSx|Amo.Safe]?,[Fre|Coe]]
   
   ### Exp-obs
-  ## [Exp & M]; (rf & ext); [Exp & M]
+  ## [Exp & M]; rf & ext; [Exp & M]
   -safe Rfe
-  ## [Exp & M]; (ca & ext); [Exp & M]
+  ## [Exp & M]; ca & ext; [Exp & M]
   -safe [Fre|Coe]
   
   ### DSB-ob
-  ## [M]; po; [dsb.full]; po; [~((Imp & (TTD & M)) | (Imp & (Instr & R)))]
+  ## [M]; po; [dsb.full]; po; [~(Imp & TTD & M | Imp & Instr & R)]
   -safe [[LxSx|Amo.Safe]?,DSB.SY***,[LxSx|Amo.Safe]?]
-  ## [(Exp & R) \ NoRet]; po; [dsb.ld]; po; [~((Imp & (TTD & M)) | (Imp & (Instr & R)))]
+  ## [(Exp & R) \ NoRet]; po; [dsb.ld]; po; [~(Imp & TTD & M | Imp & Instr & R)]
   -safe [DSB.LD*R*,[LxSx|Amo.Safe]?]
   -safe [[LxSx|Amo.SafeNoReturn],DSB.LD*W*,[LxSx|Amo.Safe]?]
-  ## [Exp & W]; po; [dsb.st]; po; [~((Imp & (TTD & M)) | (Imp & (Instr & R)))]
+  ## [Exp & W]; po; [dsb.st]; po; [~(Imp & TTD & M | Imp & Instr & R)]
   -safe [[LxSx|Amo.Safe]?,DSB.ST*W*,[LxSx|Amo.Safe]?]
   
   ### IFB-ob
@@ -92,7 +92,7 @@
   ## [Exp & W]; po; [dmb.st]; po; [Exp & W]
   -safe [[LxSx|Amo.Safe]?,DMB.ST*WR,[LxSx|Amo.Safe]]
   -safe [[LxSx|Amo.Safe]?,DMB.ST*WW]
-  ## [range([A]; amo; [L])]; po; [Exp & M]
+  ## [range([A];amo;[L])]; po; [Exp & M]
   -safe [A,Amo.Safe,L,Po*W*,[LxSx|Amo.Safe]?]
   -safe [[LxSx|Amo.Safe]?,Po**R,A,Amo.Safe,L,Po*W*,[LxSx|Amo.Safe]?]
   ## [L]; po; [A]
@@ -111,3 +111,28 @@
   ## [Exp & M]; (po & same-loc); [Exp & W]
   -safe [[LxSx|Amo.Safe]?,Pos*R,[LxSx|Amo.Safe]]
   -safe [[LxSx|Amo.Safe]?,Pos*W]
+
+Pos*W pruning is opt-in.
+
+  $ mcat2config7 -prune all --set-libdir ./libdir --conf --let dob libdir/aarch64.cat
+  ### dob
+  -safe [DpAddrdW|DpAddr*R]
+  -safe DpDatadW
+  -safe DpCtrldW
+  -safe [DpAddr,Po**W]
+  -safe [DpAddr*W,PosWR]
+  -safe [DpData*W,PosWR]
+
+Without an explicit pruning option, all translated alternatives are retained.
+
+  $ mcat2config7 --set-libdir ./libdir --conf --let dob libdir/aarch64.cat
+  ### dob
+  -safe DpAddr
+  -safe DpData*W
+  -safe DpCtrl*W
+  -safe [DpCtrl*R,[LxSx|Amo.Safe]]
+  -safe [DpAddr,[LxSx|Amo.Safe]?,Po**R,[LxSx|Amo.Safe]]
+  -safe [DpAddr,[LxSx|Amo.Safe]?,Po**W]
+  -safe [DpAddr*R,[LxSx|Amo.Safe],PosWR,[LxSx|Amo.Safe]?]
+  -safe [DpAddr*W,PosWR,[LxSx|Amo.Safe]?]
+  -safe [DpData*W,PosWR,[LxSx|Amo.Safe]?]
