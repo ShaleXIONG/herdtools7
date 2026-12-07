@@ -21,10 +21,10 @@ Internal explicit tags remain annotations between non-communication edges.
 Communication endpoints use concrete tags and allow implicit reads to belong to writes.
   $ mcat2config7 --conf -mode memtag -prune rmw --let tag_obs --let tag_obs_end memtag-with.cat
   ### tag_obs
-  -safe Rfe
+  -relax [T,[Rfe|Coe]]
   
   ### tag_obs_end
-  -safe Fre
+  -relax [[Fre|Coe],T]
 
 The default translation has no MemTag contexts.
   $ mcat2config7 --conf -prune rmw -prune pos_w --let explicit --let implicit_start --let implicit_end memtag-with.cat
@@ -58,12 +58,13 @@ RMW expansion keeps the source implicit-read requirement at the suffix boundary.
 Internal communication boundaries supply concrete tag annotations.
   $ mcat2config7 --conf -mode memtag -prune rmw --let internal_communication memtag-with.cat
   ### internal_communication
-  -relax [[@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],DpData*W,T,Rfe]
+  -relax [[@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],DpData*W,T,Rfe,T]
 
 Boundary communication endpoints do not receive RMW expansion alternatives.
   $ mcat2config7 --conf -mode memtag -prune communication --let explicit_observation memtag-with.cat
   ### explicit_observation
   -safe Rfe
+  -relax [T,Rfe,T]
 
 Alternative endpoint contexts form one optional with predicate.
   $ mcat2config7 --conf -mode memtag -prune rmw --let open_target memtag-with.cat

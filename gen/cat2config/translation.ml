@@ -840,12 +840,22 @@ let translate_concrete_edge ~modes ~prune left_atom left_event
   let communication_state = List.mem CommunicationState prune in
   let memtag = not communication_state && match modes with
     | Some modes -> List.mem Memtag modes | None -> false in
+  let concrete_communication = memtag && List.exists (function
+    | { E.edge = E.Communication (_, Code.Ext); _ } -> true
+    | _ -> false) edges in
+  let memtag = memtag && not concrete_communication in
   let resolve event atom =
     if memtag && memtag_event event && (event.Ir.is_starting || event.is_ending)
     then Some atom
     else resolve_event event atom in
   let* left_atom = Option.to_list (resolve left_event left_atom) in
   let* right_atom = Option.to_list (resolve right_event right_atom) in
+  let* edges = List.map (fun edge -> match edge.E.edge with
+    | E.Communication (Code.Rf, ie) when right_event.Ir.kind = Some Imp ->
+        [edge; { edge with E.edge = E.Communication (Code.Co, ie) }]
+    | E.Communication (Code.Fr, ie) when left_event.Ir.kind = Some Imp ->
+        [edge; { edge with E.edge = E.Communication (Code.Co, ie) }]
+    | _ -> [edge]) edges |> UList.sequence in
   let relax = make_explicit_relax left_atom right_atom insert edges in
   let events = [left_event;right_event] in
   [relax,events]
