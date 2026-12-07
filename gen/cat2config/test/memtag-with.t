@@ -2,7 +2,7 @@ Explicit endpoints require at least one MemTag context.
   $ mcat2config7 --conf -mode memtag -prune rmw -prune pos_w --let explicit memtag-with.cat
   ### explicit
   -safe DpDatadW
-  -relax [[@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],DpDatadW,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DpDatadW,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]
   -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]]),DpDatadW,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?]
 
 Implicit tag reads use directional Tag-obs contexts without state pruning.
@@ -11,12 +11,12 @@ Implicit tag reads use directional Tag-obs contexts without state pruning.
   -relax [@with([[T,Rfe]|[T,Coe]]),Pos*W,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]
   
   ### implicit_end
-  -relax [[@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],DpAddr,@with([[Fre,T]|[Coe,T]])]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DpAddr,@with([[Fre,T]|[Coe,T]])]
 
 Internal explicit tags remain annotations between non-communication edges.
   $ mcat2config7 --conf -mode memtag -prune rmw --let internal_tag memtag-with.cat
   ### internal_tag
-  -relax [[@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],DpData*W,T,Po*WW,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DpData*W,T,Po*WW,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?]
 
 Communication endpoints use concrete tags and allow implicit reads to belong to writes.
   $ mcat2config7 --conf -mode memtag -prune rmw --let tag_obs --let tag_obs_end memtag-with.cat
@@ -51,14 +51,14 @@ VMSA endpoints retain their annotations; relaxation classification currently cov
 RMW expansion keeps the source implicit-read requirement at the suffix boundary.
   $ mcat2config7 --conf -mode memtag --let implicit_end memtag-with.cat
   ### implicit_end
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DpAddr,[LxSx|Amo.Safe]?,@with([[Fre,T]|[Coe,T]])]
   -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,[LxSx|Amo.Safe],DpAddr,[LxSx|Amo.Safe]?,@with([[Fre,T]|[Coe,T]])]
-  -relax [[@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],DpAddr,[LxSx|Amo.Safe]?,@with([[Fre,T]|[Coe,T]])]
   -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]]),[LxSx|Amo.Safe],T,DpAddr,[LxSx|Amo.Safe]?,@with([[Fre,T]|[Coe,T]])]
 
 Internal communication boundaries supply concrete tag annotations.
   $ mcat2config7 --conf -mode memtag -prune rmw --let internal_communication memtag-with.cat
   ### internal_communication
-  -relax [[@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],DpData*W,T,Rfe,T]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DpData*W,T,Rfe,T]
 
 Boundary communication endpoints do not receive RMW expansion alternatives.
   $ mcat2config7 --conf -mode memtag -prune communication --let explicit_observation memtag-with.cat
@@ -70,21 +70,21 @@ Alternative endpoint contexts form one optional with predicate.
   $ mcat2config7 --conf -mode memtag -prune rmw --let open_target memtag-with.cat
   ### open_target
   -safe DpAddr
-  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DpAddr,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
-  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]]),DpAddr,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DpAddr,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]]),DpAddr,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])?]
 
 Ordinary control/ISB routes remain safe when MemTag mode is enabled.
   $ mcat2config7 --conf -mode memtag -prune communication -prune dpctrl --let ifb memtag-with.cat
   ### ifb
   -safe [DpCtrl*R,ISB,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
   -safe [Hat?,[LxSx|Amo.Safe],DpCtrl*R,ISB,[LxSx|Amo.Safe]?,@after([ExpObs|Hat])]
-  -relax [Hat?,[LxSx|Amo.Safe],DpCtrl*R,ISB,[LxSx|Amo.Safe]?,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
-  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,[LxSx|Amo.Safe]?,DpCtrl*R,ISB,[LxSx|Amo.Safe]?,[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
-  -relax [[Hat?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?],[LxSx|Amo.Safe],DpCtrl*R,T,ISB,T,[LxSx|Amo.Safe],[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
-  -relax [[Hat?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],[LxSx|Amo.Safe],T,DpCtrl*R,ISB,[LxSx|Amo.Safe]?,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
-  -relax [[Hat?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],[LxSx|Amo.Safe],T,DpCtrl*R,T,ISB,T,[LxSx|Amo.Safe],[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
-  -relax [[@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],DpCtrl*R,T,ISB,T,[LxSx|Amo.Safe],[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
-  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]]),DpCtrl*R,ISB,[LxSx|Amo.Safe]?,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])|@with([[Fre,T]|[Coe,T]])]]
+  -relax [Hat?,[LxSx|Amo.Safe],DpCtrl*R,ISB,[LxSx|Amo.Safe]?,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DpCtrl*R,T,ISB,T,[LxSx|Amo.Safe],[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])]]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,[LxSx|Amo.Safe]?,DpCtrl*R,ISB,[LxSx|Amo.Safe]?,[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])]]
+  -relax [[Hat?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?],[LxSx|Amo.Safe],DpCtrl*R,T,ISB,T,[LxSx|Amo.Safe],[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])]]
+  -relax [[Hat?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],[LxSx|Amo.Safe],T,DpCtrl*R,ISB,[LxSx|Amo.Safe]?,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])?|@after([ExpObs|Hat])]]
+  -relax [[Hat?|@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])],[LxSx|Amo.Safe],T,DpCtrl*R,T,ISB,T,[LxSx|Amo.Safe],[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])]]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]]),DpCtrl*R,ISB,[LxSx|Amo.Safe]?,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]|[Fre,T]|[Coe,T]])?|@after([ExpObs|Hat])]]
 
 Communication-state pruning uses states rather than MemTag contexts.
 
@@ -100,9 +100,9 @@ Starting and ending MemTag contexts combine independently with communication pru
   $ mcat2config7 --conf -mode memtag -prune rmw -prune communication --let full_fence memtag-with.cat
   ### full_fence
   -safe [ExpObs,DMB.SY***,@after([ExpObs|Hat])]
-  -relax [ExpObs,DMB.SY***,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]]
+  -relax [ExpObs,DMB.SY***,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?]
   -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]])?,DMB.SY***,[@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]]
-  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]]),DMB.SY***,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@after([ExpObs|Hat])|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]]
+  -relax [@with([T|[T,ExpObs,T]|[Fre,T]|[Coe,T]]),DMB.SY***,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@after([ExpObs|Hat])]]
 
 State requirements use the same original endpoint through RMW expansion.
 

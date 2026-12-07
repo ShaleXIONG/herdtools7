@@ -529,6 +529,37 @@ module MemtagContext = struct
   let communication_end = with_context (implicit_start_edges @ [seq ["ExpObs";"T"]])
   let tag = with_context [one "T"]
 
+  let merge lhs rhs =
+    let unwrap = function Ast.Opt context -> true,context | context -> false,context in
+    let lhs_optional,lhs = unwrap lhs and rhs_optional,rhs = unwrap rhs in
+    let choices = function Ast.Choice items -> items | item -> [item] in
+    match lhs,rhs with
+    | Ast.Predicate ("with", lhs), Ast.Predicate ("with", rhs) ->
+        let context = with_context (UList.uniq ~eq:( = ) (choices lhs @ choices rhs)) in
+        Some (if lhs_optional || rhs_optional then Ast.Opt context else context)
+    | _ -> None
+
+  let rec fold = function
+    | Ast.Choice items ->
+        let items = List.concat_map (fun item -> match fold item with
+          | Ast.Choice items -> items | item -> [item]) items in
+        let rec add item = function
+          | [] -> [item]
+          | head :: rest when head = item -> head :: rest
+          | head :: rest -> begin match merge head item with
+              | Some merged -> merged :: rest
+              | None -> head :: add item rest
+              end in
+        begin match List.fold_left (fun items item -> add item items) [] items with
+        | [item] -> item
+        | items -> Ast.Choice items
+        end
+    | Ast.Seq items -> Ast.Seq (List.map fold items)
+    | Ast.Opt item -> begin match fold item with
+        | Ast.Opt _ as item -> item
+        | item -> Ast.Opt item
+        end
+    | item -> item
 end
 
 (* Reconstruct choices and optional items from flat alternatives so that
@@ -644,6 +675,7 @@ let fold_relaxes relaxs =
   |> List.concat_map (fun (_,relaxs) -> fold_macros relaxs)
   |> List.sort compare_folded_relax
   |> List.map macro_relax_to_ast |> factor_relaxes
+  |> List.map MemtagContext.fold
   |> List.sort compare_relax
 
 let covered_by_pos_star_w = function

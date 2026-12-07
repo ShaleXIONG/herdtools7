@@ -16,7 +16,7 @@ Implicit tag reads match ordinary backing accesses in both directions.
 
   $ mcat2config7 --conf -mode memtag -prune rmw --let implicit modes.cat
   ### implicit
-  -relax [@with([[T,Rfe]|[T,Coe]]),Po**W,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]]
+  -relax [@with([[T,Rfe]|[T,Coe]]),Po**W,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?]
 
 Implicit endpoint expansion retains its kind and access field.
 
@@ -24,4 +24,4 @@ Implicit endpoint expansion retains its kind and access field.
   ### implicit
   -relax [@with([[T,Rfe]|[T,Coe]]),[LxSx|Amo.Safe]?,Po**R,T,[LxSx|Amo.Safe],@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]
   -relax [@with([[T,Rfe]|[T,Coe]]),[LxSx|Amo.Safe]?,Po**R,[LxSx|Amo.Safe],@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?]
-  -relax [@with([[T,Rfe]|[T,Coe]]),[LxSx|Amo.Safe]?,Po**W,[@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?|@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])]]
+  -relax [@with([[T,Rfe]|[T,Coe]]),[LxSx|Amo.Safe]?,Po**W,@with([T|[T,ExpObs,T]|[T,Rfe]|[T,Coe]])?]
