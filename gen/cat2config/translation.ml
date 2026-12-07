@@ -1095,7 +1095,17 @@ let resolve_start_end_event ~modes ~prune items relax events =
   let memtag_mode = has_tag && not state_mode && match modes with
     | Some modes -> List.mem Memtag modes | None -> false in
   let add_if condition item items = if condition then item :: items else items in
+  let boundary_state events relax = match events with
+    | { Ir.kind = Some Imp; access; _ } :: _ when state_mode ->
+        let name = match access with
+          | Ir.TTD R -> "ImpTTDR" | TTD W -> "ImpTTDW"
+          | Tag R -> "ImpTagR" | Tag W -> "ImpTagW"
+          | Instr R -> "ImpInstrR" | Instr W -> "ImpInstrW"
+          | Any _ | Plain _ | TTD M | Tag M | Instr M -> assert false in
+        state name :: relax
+    | _ -> relax in
   let add_start relax =
+    let relax = boundary_state events relax in
     let tagged = match events with
       | event :: _ when event.Ir.is_starting -> boundary true event relax
       | _ -> relax in
@@ -1120,6 +1130,7 @@ let resolve_start_end_event ~modes ~prune items relax events =
     |> add_if memtag_mode tagged
     |> (function [] -> [relax] | start -> start) in
   let add_end relax =
+    let relax = boundary_state reversed_events relax in
     let tagged = match reversed_events with
       | event :: _ when event.Ir.is_ending -> boundary false event relax
       | _ -> relax in
@@ -1234,6 +1245,8 @@ let translate ~modes ~prune ~binding (nf : Ir.rel_nf) : output list =
   let nf = filter_unsupported_relations nf in
   let nf = Ir.compress nf |> Ir.mark_boundaries in
   let nf = if List.mem Rmw prune then nf else Ir.expand_rmw nf in
+  Log.debug (fun m ->
+      m "`%s` after expanding RMW endpoints:@.%a" binding Ir.pp_rel_nf nf);
   let relaxs =
     List.fold_left (fun acc seq -> acc @ translate_seq ~modes ~prune seq) [] (Ir.get_union nf)
   in

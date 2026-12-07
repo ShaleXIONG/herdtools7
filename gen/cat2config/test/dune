@@ -2,5 +2,6 @@
  (package herdtools7)
  (deps
   modes.cat
+  memtag-with.cat
   (source_tree libdir)
   %{bin:mcat2config7}))
