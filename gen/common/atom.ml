@@ -32,6 +32,7 @@ module type S = sig
   val applies_atom : atom -> Dir.dirn -> bool
   val is_ifetch : atom option -> bool
   val compare_atom : atom -> atom -> int
+  val get_gcs : atom -> GCS.gcs
   val get_access_atom : atom option -> Mixed.t option
   val set_access_atom : atom option -> Mixed.t -> atom option
   val pp_plain : string

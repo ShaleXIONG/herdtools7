@@ -1,0 +1,13 @@
+(* diyone7 -arch AArch64 -variant shadowstack -metadata false -oneloc GCSRet PosRW GCSBl Rfi *)
+AArch64 CoRW1+posgcsretgcsbl-rfigcsblgcsret
+Variant=shadowstack
+{
+ SS(x,1);
+ 0:X30=label:"P0:GCS00"; 0:GCSPR_EL1=&x[0];
+}
+ P0       ;
+ L01: RET ;
+ BL GCS00 ;
+ GCS00:   ;
+
+exists (not (fault(P0:L01)))

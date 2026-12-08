@@ -58,6 +58,7 @@ module Make
       | ((Atomic,_),Dir.R) -> false
 
       module GCS = Gcs.No
+      let get_gcs _ = assert false
       let is_ifetch _ = false
 
       let compare_atom = compare

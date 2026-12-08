@@ -289,6 +289,10 @@ module GCS = struct
   let rank = function Bl -> 0 | Ret -> 1 | Push -> 2 | Pop -> 3 | Str -> 4 | SS1 -> 5 | SS2 -> 6
   let compare_gcs g1 g2 = Misc.int_compare (rank g1) (rank g2)
   let pp_gcs = function Bl -> "Bl" | Ret -> "Ret" | Push -> "Push" | Pop -> "Pop" | Str -> "Str" | SS1 -> "SS1" | SS2 -> "SS2"
+  let pointer_delta = function
+    | Bl -> -1
+    | Ret -> 1
+    | Push|Pop|Str|SS1|SS2 -> Warn.user_error "GCS pointer updates are not implemented"
 end
 
 module StructuredAtom : sig
@@ -774,6 +778,10 @@ end
 
 type atom = StructuredAtom.t
 
+let get_gcs = function
+  | StructuredAtom.GCSAccess gcs -> gcs
+  | _ -> Warn.user_error "Annotation is not a GCS access"
+
 
 module GCSValue = struct
 
@@ -808,24 +816,35 @@ end
 
   let set_gcsval a proc offset gcs =
     if offset < 0 then Warn.user_error "GCS pointer is outside the stack";
-    let gcs = match gcs with
-      | None -> Array.make offset (GCSValue 0)
-      | Some gcs ->
-          if offset > Array.length gcs then Warn.user_error "GCS pointer is outside the stack";
+    let gcs_atom = match a with
+      | StructuredAtom.GCSAccess a -> a
+      | _ -> Warn.user_error "Atom is not a GCS access" in
+    let gcs = match gcs,gcs_atom with
+      | None,GCS.Ret -> Array.make (offset+1) (GCSValue 0)
+      | None,GCS.Bl -> Array.make offset (GCSValue 0)
+      | None,_ -> Warn.user_error "GCS annotation is not implemented"
+      | Some gcs,_ ->
+          if offset > Array.length gcs then
+            Warn.user_error "GCS pointer is outside the stack";
           Array.copy gcs in
-    match a with
-    | StructuredAtom.GCSAccess GCS.Bl ->
+    match gcs_atom with
+    | GCS.Bl ->
         if offset <= 0 then Warn.user_error "BL requires space below the GCS pointer";
-        let offset = offset - 1 in
-        gcs.(offset) <- GCSLabel (proc,Label.next_label "GCS");
-        gcs,offset
-    | StructuredAtom.GCSAccess (GCS.Push|GCS.Str|GCS.SS1|GCS.SS2) ->
+        let current = offset - 1 in
+        gcs.(current) <- GCSLabel (proc,Label.next_label "GCS");
+        gcs,current,None
+    | GCS.Ret ->
+        if offset >= Array.length gcs then Warn.user_error "GCS pointer is outside the stack";
+        let actual = gcs.(offset) in
+        let target = match actual with
+          | GCSLabel (owner,label) when owner = proc -> label
+          | _ -> Label.next_label "GCS" in
+        let expected = GCSLabel (proc,target) in
+        let do_fault = compare_gcs_entry actual expected <> 0 in
+        let current = if do_fault then offset else offset+1 in
+        [|expected|],current,Some do_fault
+    | (GCS.Push|GCS.Pop|GCS.Str|GCS.SS1|GCS.SS2) ->
         Warn.user_error "GCS value updates are not implemented"
-    | _ -> Warn.user_error "Atom is not a GCS write"
-
-  let gcs_initial_offset = function
-    | StructuredAtom.GCSAccess GCS.Bl -> Some 1
-    | _ -> None
 
   let pp_gcs_entry ~hexa = function
     | GCSValue v -> Printf.sprintf (if hexa then "0x%x" else "%d") v

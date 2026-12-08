@@ -115,6 +115,7 @@ let applies_atom = match bi with
 | None -> (fun a _d -> match a with [] -> true | _ -> false)
 | Some bi -> (fun a d -> BellModel.check_event (tr_dir d) a bi)
 module GCS = Gcs.No
+let get_gcs _ = assert false
 let is_ifetch _ = false
 let pp_plain = "P"
 let pp_annots a = match a with

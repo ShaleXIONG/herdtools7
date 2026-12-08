@@ -38,6 +38,7 @@ let applies_atom a d = match a,d with
 | (Rel|Acq_Rel),R -> false
 | _,_ -> true
 module GCS = Gcs.No
+let get_gcs _ = assert false
 let is_ifetch _ = false
 let compare_atom = Base.Misc.polymorphic_compare
 
