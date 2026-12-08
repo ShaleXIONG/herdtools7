@@ -48,6 +48,7 @@ module Make(C:Config) = struct
   | Reserve,W -> false
   | _,_ -> true
   module GCS = Gcs.No
+  let get_gcs _ = assert false
   let is_ifetch _ = false
 
   let pp_plain = Code.plain

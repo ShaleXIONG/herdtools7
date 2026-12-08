@@ -538,37 +538,68 @@ let int_com e = match e.E.edge with
 
 
 module GcsPtr = struct
-  (* Track the variable and array index; the offset is usually zero. *)
-  type t = (Code.loc * int) array
+  (* Track each process's current array index; offsets are usually zero. *)
+  type gcs_ptr = { mutable location : Code.loc; mutable current : int; }
+  type t = gcs_ptr option array
+
+  let get proc (gcs_ptrs : t) = Option.get gcs_ptrs.(proc)
+  let set proc (location,current) (gcs_ptrs : t) =
+    let ptr = get proc gcs_ptrs in
+    ptr.location <- location;
+    ptr.current <- current
 
   let pp chan gcs_ptrs =
-    Array.iteri (fun proc (loc,offset) ->
-      if not (Code.loc_eq loc Code.loc_none) then
-        fprintf chan "GCS POINTER %s -> %s%+i\n" (Code.pp_proc proc) (Code.pp_loc loc) offset
+    Array.iteri (fun proc -> function
+      | Some ptr ->
+          fprintf chan "GCS POINTER %s -> %s%+i\n" (Code.pp_proc proc) (Code.pp_loc ptr.location) ptr.current
+      | None -> ()
     ) gcs_ptrs
 
-  let get proc gcs_ptrs = gcs_ptrs.(proc)
-  let set proc (loc,offset) gcs_ptrs =
-    let previous,_ = get proc gcs_ptrs in
-    if not (Code.loc_eq previous Code.loc_none || Code.loc_eq previous loc) then
-      Warn.user_error "Conflicting GCS pointer locations for %s: %s and %s"
-        (Code.pp_proc proc) (Code.pp_loc previous) (Code.pp_loc loc);
-    gcs_ptrs.(proc) <- loc,offset
-
-  let create n : t * Value.env =
-    let nprocs = 1 + fold (fun n k -> max n.evt.proc k) n 0 in
-    let gcs_ptrs = Array.make nprocs (Code.loc_none,0) in
-    iter (fun n -> match E.gcs_initial_offset n.evt.atom with
-      | Some offset -> set n.evt.proc (n.evt.loc,offset) gcs_ptrs
-      | None -> ()
-    ) n;
-    let init = Array.to_list gcs_ptrs
-      (* TODO filter_mapi in ocaml 5.5 *)
-      |> List.mapi (fun proc (loc,offset) -> proc,loc,offset)
-      |> List.filter_map (fun (proc,loc,offset) ->
-        if Code.loc_eq loc Code.loc_none then None
-        else Some (A.gcs_pointer proc,Value.Address (Code.as_data loc,Some offset))) in
-    gcs_ptrs,init
+  let create start_node =
+    let max_proc,gcs_events = fold (fun n (max_proc,events) ->
+      let max_proc = max max_proc n.evt.proc in
+      match n.evt.bank with
+      | GCS -> max_proc,(n.evt.proc,n.evt,E.get_gcs n.evt.atom)::events
+      | _ -> max_proc,events
+    ) start_node (0,[]) in
+    let gcs_events = List.rev gcs_events
+      |> List.map (fun (proc,event,annotation) ->
+      let delta = GCS.pointer_delta annotation in
+      proc,event,delta
+    ) in
+    let proc_num = max_proc + 1 in
+    let initial_events = if proc_num = 1 then begin
+      (* A single process starts at event zero, even if value assignment starts later. *)
+      let before,after = List.partition (fun (_,event,_) -> event.idx < start_node.evt.idx) gcs_events in
+      before @ after
+    end else gcs_events in
+    let initial = Array.make proc_num 0 in
+    let gcs = Array.make proc_num None in
+    let accumulated_delta = Array.make proc_num 0 in
+    (* Decide the intial value per process *)
+    List.iter (fun (proc,event,delta) ->
+        accumulated_delta.(proc) <- accumulated_delta.(proc)+delta;
+        initial.(proc) <- max initial.(proc) (-accumulated_delta.(proc));
+        match gcs.(proc) with
+        | None -> gcs.(proc) <- Some {location=event.loc;current=0;}
+        | Some _ -> ()
+      ) initial_events;
+    Array.fill accumulated_delta 0 proc_num 0;
+    (* Decide the intial current for process cycle *)
+    List.iter (fun (proc,_,delta) ->
+      let ptr = get proc gcs in
+      accumulated_delta.(proc) <- accumulated_delta.(proc)+delta;
+      ptr.current <- max ptr.current (-accumulated_delta.(proc))
+    ) gcs_events;
+    (* the initial gcs to the pre-condition *)
+    let _,env = Array.fold_left (fun (proc,env) ptr ->
+      let env = match ptr with
+    | None -> env
+    | Some ptr ->
+      (A.gcs_pointer proc,Value.Address (Code.as_data ptr.location,Some initial.(proc)))::env in
+      proc+1,env
+    ) (0,[]) gcs in
+    gcs,List.rev env
 end
 
 (* Coherence definition *)
@@ -1083,9 +1114,9 @@ let check_cycle c =
         let gcs_val = match cell.(0) with
           | Value.GCS gcs -> Some gcs
           | _ -> None in
-        let _,offset = GcsPtr.get n.evt.proc gcs in
-        let gcs_val,offset = E.set_gcsval n.evt.atom n.evt.proc offset gcs_val in
-        GcsPtr.set n.evt.proc (n.evt.loc,offset) gcs;
+        let gcsptr = GcsPtr.get n.evt.proc gcs in
+        let gcs_val,current,_ = E.set_gcsval n.evt.atom n.evt.proc gcsptr.GcsPtr.current gcs_val in
+        GcsPtr.set n.evt.proc (gcsptr.GcsPtr.location,current) gcs;
         let v = Value.GCS gcs_val in
         let cell = Array.copy cell in
         cell.(0) <- v;
@@ -1180,7 +1211,19 @@ let check_cycle c =
         n.evt <- { n.evt with check_value; } ;
         (next_x_ok, st)
       | Data _,Some R,GCS ->
-        Warn.user_error "GCS read value assignment is not implemented"
+        let value = match cell.(0) with
+          | Value.GCS value -> Some value
+          | _ -> None in
+        let gcsptr = GcsPtr.get n.evt.proc gcs in
+        let value,_,fault = E.set_gcsval n.evt.atom n.evt.proc gcsptr.GcsPtr.current value in
+        (* Assign pointer offsets along the successful path. *)
+        let current = gcsptr.GcsPtr.current + GCS.pointer_delta (E.get_gcs n.evt.atom) in
+        GcsPtr.set n.evt.proc (gcsptr.GcsPtr.location,current) gcs;
+        let check_fault = match do_no_fault,fault with
+          | false,Some fault -> Some (Label.next_label "L",fault)
+          | true,_ | _,None -> None in
+        n.evt <- { n.evt with v = Value.GCS value; cell; check_value = Some false; check_fault; };
+        (next_x_ok, st)
       | _,Some R,(Ord|Instr) ->
         let st = CoSt.implicit_pte_update st R in
         set_read_individual_v n cell check_value;
@@ -1311,10 +1354,10 @@ let check_cycle c =
         with Not_found -> Warn.fatal "cannot set write values" in
         start_node,split_one_loc start_node
       | Exit -> Warn.fatal "cannot set write values" in
-    let gcs,gcs_init = GcsPtr.create n in
+    let gcs,gcs_init_env = GcsPtr.create start_node in
     let initvals,vs = set_values_for_locations gcs nss in
     if O.debug.Debug_gen.cycle then GcsPtr.pp stderr gcs;
-    start_node,nss,initvals@gcs_init,vs
+    start_node,nss,initvals@gcs_init_env,vs
 
 (* Loop over every node and set the expected value from the previous node *)
 let set_dep_v nss =

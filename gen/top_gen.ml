@@ -790,17 +790,18 @@ let opt_coherence = function
           (* TODO: the `if-else` pattern on flags is not a good idea as it may short circuit *)
            if Variant_gen.has Variant_gen.NoFault O.variant then
              F.FaultAtomSet.empty,F.FaultAtomSet.empty
-           else if do_memtag || do_kvm || do_morello then
+           else if do_memtag || do_kvm || do_morello || do_shadowstack then
              List.fold_left
                (fun (positive_faults,negative_faults) node ->
                   let event = node.C.evt in
                   match event.C.check_fault,event.C.loc,event.C.bank with
-                  | Some (label,do_fault),Data loc,(Ord|CapaTag|CapaSeal) ->
-                    let proc_num = event.C.proc in
+                  | Some (label,do_fault),Data loc,(Ord|CapaTag|CapaSeal|GCS) ->
+                    let proc_num = event.C.proc + List.length observer_code in
+                    let loc = match event.C.bank with GCS -> None | _ -> Some (F.S loc) in
                     (* No location and label information if we are in `async` *)
                     let fault =
                       if do_async then ((proc_num,None),None,None)
-                      else ((proc_num,Some label),Some (F.S loc),None) in
+                      else ((proc_num,Some label),loc,None) in
                     if do_fault then
                       F.FaultAtomSet.add fault positive_faults,negative_faults
                     else

@@ -1759,6 +1759,7 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
         let rec do_rec = function
           | [] -> Warn.fatal "No instruction to label for fault"
           | [instr] -> [Label(label_name, instr)]
+          | [instr;(Label (_,Nop) as target)] -> [Label(label_name,instr);target]
           | [instr;branch_instr] when is_branch_instruction branch_instr ->
               [Label(label_name, instr);branch_instr]
           | instr::rem -> instr::do_rec rem in
@@ -1957,6 +1958,17 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
         | W,GCSAccess GCS.Bl ->
             let lab = gcs_label p e in
             Some (None,init,[Instruction (I_BL (BranchTarget.Lbl lab));Label (lab,Nop)],st)
+        | R,GCSAccess GCS.Ret ->
+            let target = gcs_label p e in
+            let loc = of_reg p linkreg in
+            let value = GCSValue.pp_gcs_entry ~hexa:false (GCSValue.GCSLabel (p,target)) in
+            let init = if List.mem_assoc loc init then init else (loc,Some (S value))::init in
+            let labels = match e.C.cell.(0) with
+              | Value.GCS stack when Array.exists (function
+                  | GCSValue.GCSLabel (owner,label) -> owner = p && label = target
+                  | _ -> false) stack -> []
+              | _ -> [Label (target,Nop)] in
+            Some (None,init,Instruction (I_RET None)::labels,st)
         | (R|W),GCSAccess _ -> assert false
         | (R|W),InstrAccess ->
             Warn.fatal "Instr annotation did not create code location %s" (C.debug_evt e)

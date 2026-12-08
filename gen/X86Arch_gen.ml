@@ -34,6 +34,7 @@ let applies_atom a d = match a,d with
 | Atomic,W -> true
 | _,_ -> false
 module GCS = Gcs.No
+let get_gcs _ = assert false
 let is_ifetch _ = false
 let compare_atom = compare
 
