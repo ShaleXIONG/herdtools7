@@ -198,7 +198,7 @@ and module Value := I.Value
     | S v ->  pp_symbol v
     | P p -> Value.pp_pte p
     | G None -> ""
-    | G (Some gcs) -> Value.pp_gcs ~hexa:false gcs
+    | G (Some gcs) -> Value.pp_gcs gcs
 
   let initval_eq v1 v2 = match v1,v2 with
   | S s1,S s2 -> Misc.string_eq s1 s2

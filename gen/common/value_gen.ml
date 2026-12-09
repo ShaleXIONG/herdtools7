@@ -39,23 +39,23 @@ end
 module type GCSType = sig
   type atom
   type gcs
-  val pp_gcs : hexa:bool -> gcs -> string
-  val pp_gcs_value : hexa:bool -> gcs -> string
+  val pp_gcs : gcs -> string
+  val pp_gcs_entry : gcs -> string
   val gcs_compare : gcs -> gcs -> int
-  val gcs_size : gcs -> int
-  (* Returns the value, updated pointer offset, and optional return fault check. *)
-  val set_gcsval : atom -> Code.proc -> int -> gcs option -> gcs * int * bool option
+  val default_gcs : gcs
+  (* Returns the stack, pointer offset, instruction operand and optional fault check. *)
+  val update_gcsval : atom -> Code.proc -> gcs array -> int -> gcs array * int * gcs * bool option
   val propagate_proc_number : gcs -> gcs -> gcs
 end
 
 module NoGCS(A:sig type atom end) = struct
   type atom = A.atom
   type gcs = unit
-  let pp_gcs ~hexa:_ _ = "[nogcs]"
-  let pp_gcs_value = pp_gcs
+  let pp_gcs _ = "[nogcs]"
+  let pp_gcs_entry _ = "[nogcs]"
   let gcs_compare _ _ = 0
-  let gcs_size _ = 0
-  let set_gcsval _ _ offset _ = (),offset,None
+  let default_gcs = ()
+  let update_gcsval _ _ _ _ = Warn.user_error "GCS annotation is not implemented"
   let propagate_proc_number _ gcs = gcs
 end
 
@@ -119,7 +119,7 @@ module Make(P:PteType)(G:GCSType with type atom = P.atom)(L:sig type location en
     | NoValue -> "**"
     | Plain v -> Printf.sprintf (if hexa then "0x%x" else "%d") v
     | PteValue p -> pp_pte p
-    | GCS gcs -> pp_gcs ~hexa gcs
+    | GCS gcs -> pp_gcs gcs
     | Address (loc,None) -> Printf.sprintf "&%s" loc
     | Address (loc,Some index) -> Printf.sprintf "&%s[%i]" loc index
 end

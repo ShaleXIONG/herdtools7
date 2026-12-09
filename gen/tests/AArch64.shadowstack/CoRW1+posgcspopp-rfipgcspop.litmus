@@ -1,0 +1,13 @@
+(* diyone7 -arch AArch64 -variant shadowstack -metadata false -type int64_t -oneloc GCSPop PosRW Rfi *)
+AArch64 CoRW1+posgcspopp-rfipgcspop
+Variant=shadowstack
+{
+ SS(x,1);
+ int64_t 0:X0=0; 0:X2=x; 0:GCSPR_EL1=&x[0];
+}
+ P0          ;
+ GCSPOPM X0  ;
+ MOV X1,#1   ;
+ STR X1,[X2] ;
+
+exists (0:X0=0)

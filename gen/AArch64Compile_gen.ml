@@ -1798,7 +1798,7 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
       do_rec cs
 
     let gcs_label e = match e.C.v with
-      | Value.GCS [|GCSValue.GCSLabel (_,lab)|] -> lab
+      | Value.GCS (GCSValue.GCSLabel (_,lab)) -> lab
       | _ -> Warn.user_error "GCS branch requires a label-valued event"
 
     let emit_access st p init e =
@@ -1959,15 +1959,24 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
             Some (None,init,[Instruction (I_BL (BranchTarget.Lbl lab));Label (lab,Nop)],st)
         | W,GCSAccess GCS.Str ->
             let value = match e.C.v with
-              | Value.GCS value -> Value.pp_gcs_value ~hexa:false value
+              | Value.GCS value -> Value.pp_gcs_entry value
               | _ -> Warn.user_error "GCSSTR requires a GCS-valued event" in
             let rA,init,st = U.next_init st p init loc in
             let r,init,st = U.next_init st p init value in
             Some (None,init,[Instruction (I_GCSSTR (r,rA))],st)
+        | W,GCSAccess GCS.Push ->
+            let value = match e.C.v with
+              | Value.GCS value -> Value.pp_gcs_entry value
+              | _ -> Warn.user_error "GCSPUSHM requires a GCS-valued event" in
+            let r,init,st = U.next_init st p init value in
+            Some (None,init,[Instruction (I_GCSPUSHM r)],st)
+        | R,GCSAccess GCS.Pop ->
+            let r,st = next_reg st in
+            Some (Some r,init,[Instruction (I_GCSPOPM r)],st)
         | R,GCSAccess GCS.Ret ->
             let target = gcs_label e in
             let loc = of_reg p linkreg in
-            let value = GCSValue.pp_gcs_entry ~hexa:false (GCSValue.GCSLabel (p,target)) in
+            let value = GCSValue.pp_gcs_entry (GCSValue.GCSLabel (p,target)) in
             let init = if List.mem_assoc loc init then init else (loc,Some (S value))::init in
             Some (None,init,[Instruction (I_RET None);Label (target,Nop)],st)
         | (R|W),GCSAccess _ -> assert false

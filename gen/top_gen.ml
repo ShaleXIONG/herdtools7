@@ -848,14 +848,15 @@ let opt_coherence = function
         let init = A.complete_init O.hexa initial_values init in
         (* TODO: Add a dedicated shadow-stack type to lib/testType.ml/.mli
            instead of using A.G to identify shadow-stack declarations. *)
-        let init = StringSet.fold (fun loc init ->
+        let init,type_env = StringMap.fold (fun loc size (init,type_env) ->
           let location = A.Location.Location_global loc in
           let value = match List.assoc_opt location init with
             | None | Some None | Some (Some (A.S "0")) -> A.G None
             | Some (Some (A.G _ as value)) -> value
             | Some (Some _) -> Warn.user_error "GCS location requires a GCS initial value" in
-          (location,Some value)::List.remove_assoc location init
-        ) (C.get_gcs_locations cycle) init in
+          let type_env = A.LocMap.add location (Array (TypBase.Std (TypBase.Unsigned,MachSize.Quad),size)) type_env in
+          (location,Some value)::List.remove_assoc location init,type_env
+        ) (C.get_gcs_locations cycle) (init,type_env) in
         (init,code,make_condition faults,type_env,observed_locations),
         (U.compile_prefetch_ios (List.length observer_code) ios,
          U.compile_coms processes)
@@ -872,11 +873,9 @@ let opt_coherence = function
 
   let dump_state_atom (loc,(typ,value)) =
     let is_global = function A.Location.Location_global _ -> true | _ -> false in
-    match loc,value with
-    | A.Location.Location_global _,A.G gcs ->
+    match loc,typ,value with
+    | A.Location.Location_global _,TestType.TyArray (_,size),A.G gcs ->
         (* NOTE: lib/testType.ml has no dedicated `SS` type, so format it here. *)
-        let size = match gcs with None -> 1 | Some gcs -> C.Value.gcs_size gcs in
-        if size <= 0 then Warn.user_error "Shadow stack must contain at least one entry";
         let decl = sprintf "SS(%s,%i)" (A.pp_location loc) size in
         begin match gcs with
         | None -> decl
@@ -903,8 +902,6 @@ let opt_coherence = function
       (* annotation the inits list with typing *)
       let type_inits = List.map ( fun (loc, init_opt) ->
           let typing = match loc,init_opt with
-            (* Shadow-stack declarations and sizes are handled by dump_state_atom. *)
-            | A.Location.Location_global _,Some (A.G _) -> TestType.TyDef
             (* NOT add typing information of `pte` to loc *)
             | A.Location.Location_global l,_ when Misc.is_pte l -> TestType.TyDef
             | _ -> A.LocMap.find_opt loc env
@@ -923,6 +920,8 @@ let opt_coherence = function
       List.sort (fun (l, _) (r, _) -> A.location_compare l r) (type_inits @ extra_type_declaration)
           |> List.filter_map ( fun (loc, (typ, value)) ->
               match typ,value with
+              (* Preserve shadow-stack sizes without an explicit initial value. *)
+              | TestType.TyArray _, A.G _ -> Some (loc,(typ,value))
               (* expand the array initial value from a single value `v` to
                  a list initial value for elements `{v, v, ..}` *)
               | TestType.TyArray (_,size), A.S v ->
