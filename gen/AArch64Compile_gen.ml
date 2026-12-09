@@ -1797,9 +1797,8 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
       in
       do_rec cs
 
-    let gcs_label p e = match e.C.v with
-      | Value.GCS [|GCSValue.GCSLabel (proc,lab)|] when proc = p -> lab
-      | Value.GCS [|GCSValue.GCSLabel _|] -> Warn.user_error "GCS branch target belongs to another process"
+    let gcs_label e = match e.C.v with
+      | Value.GCS [|GCSValue.GCSLabel (_,lab)|] -> lab
       | _ -> Warn.user_error "GCS branch requires a label-valued event"
 
     let emit_access st p init e =
@@ -1956,19 +1955,21 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
             let init,cs,st = emit_stp (pair_opt_to_st opt) st p init loc e in
             Some (None,init,cs,st)
         | W,GCSAccess GCS.Bl ->
-            let lab = gcs_label p e in
+            let lab = gcs_label e in
             Some (None,init,[Instruction (I_BL (BranchTarget.Lbl lab));Label (lab,Nop)],st)
+        | W,GCSAccess GCS.Str ->
+            let value = match e.C.v with
+              | Value.GCS value -> Value.pp_gcs_value ~hexa:false value
+              | _ -> Warn.user_error "GCSSTR requires a GCS-valued event" in
+            let rA,init,st = U.next_init st p init loc in
+            let r,init,st = U.next_init st p init value in
+            Some (None,init,[Instruction (I_GCSSTR (r,rA))],st)
         | R,GCSAccess GCS.Ret ->
-            let target = gcs_label p e in
+            let target = gcs_label e in
             let loc = of_reg p linkreg in
             let value = GCSValue.pp_gcs_entry ~hexa:false (GCSValue.GCSLabel (p,target)) in
             let init = if List.mem_assoc loc init then init else (loc,Some (S value))::init in
-            let labels = match e.C.cell.(0) with
-              | Value.GCS stack when Array.exists (function
-                  | GCSValue.GCSLabel (owner,label) -> owner = p && label = target
-                  | _ -> false) stack -> []
-              | _ -> [Label (target,Nop)] in
-            Some (None,init,Instruction (I_RET None)::labels,st)
+            Some (None,init,[Instruction (I_RET None);Label (target,Nop)],st)
         | (R|W),GCSAccess _ -> assert false
         | (R|W),InstrAccess ->
             Warn.fatal "Instr annotation did not create code location %s" (C.debug_evt e)
@@ -3023,7 +3024,22 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
 
 (* Postlude *)
 
-    let postlude =
+    let mk_gcs_postlude cs =
+      let targets = List.fold_left (pseudo_fold (fun targets -> function
+        | I_BL (BranchTarget.Lbl label) -> Label.Set.add label targets
+        | _ -> targets
+      )) Label.Set.empty cs in
+      (* A return reusing a BL label must keep the definition after BL. *)
+      let rec remove_ret_labels = function
+        | instr::Label (label,Nop)::cs
+          when Label.Set.mem label targets &&
+            pseudo_fold (fun found -> function I_RET _ -> true | _ -> found) false instr ->
+            instr::remove_ret_labels cs
+        | instr::cs -> instr::remove_ret_labels cs
+        | [] -> [] in
+      remove_ret_labels cs
+
+    let postlude st p init cs =
       mk_postlude
         (fun st p init loc r ->
           let module STR32 =
@@ -3034,6 +3050,7 @@ module Make(Cfg:Config) : XXXCompile_gen.S =
                 let emit_mov = U.emit_mov
               end) in
           STR32.emit_store_reg st p init loc r false C.evt_null)
+        st p init (mk_gcs_postlude cs)
 
 
     let get_strx_result k = function

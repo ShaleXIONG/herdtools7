@@ -45,6 +45,7 @@ module type GCSType = sig
   val gcs_size : gcs -> int
   (* Returns the value, updated pointer offset, and optional return fault check. *)
   val set_gcsval : atom -> Code.proc -> int -> gcs option -> gcs * int * bool option
+  val propagate_proc_number : gcs -> gcs -> gcs
 end
 
 module NoGCS(A:sig type atom end) = struct
@@ -55,6 +56,7 @@ module NoGCS(A:sig type atom end) = struct
   let gcs_compare _ _ = 0
   let gcs_size _ = 0
   let set_gcsval _ _ offset _ = (),offset,None
+  let propagate_proc_number _ gcs = gcs
 end
 
 module type S = sig

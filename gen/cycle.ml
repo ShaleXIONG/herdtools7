@@ -548,6 +548,19 @@ module GcsPtr = struct
     ptr.location <- location;
     ptr.current <- current
 
+  let set_gcsval event gcs_val gcs =
+    match GCS.pointer_delta (E.get_gcs event.atom) with
+    | Some delta ->
+      let gcsptr = get event.proc gcs in
+      let offset = gcsptr.current in
+      let gcs_val,_,fault = E.set_gcsval event.atom event.proc offset gcs_val in
+      (* Assign pointer offsets along the successful path. *)
+      set event.proc (gcsptr.location,offset+delta) gcs;
+      gcs_val,fault
+    | None ->
+      let gcs_val,_,fault = E.set_gcsval event.atom event.proc 0 gcs_val in
+      gcs_val,fault
+
   let pp chan gcs_ptrs =
     Array.iteri (fun proc -> function
       | Some ptr ->
@@ -559,13 +572,14 @@ module GcsPtr = struct
     let max_proc,gcs_events = fold (fun n (max_proc,events) ->
       let max_proc = max max_proc n.evt.proc in
       match n.evt.bank with
-      | GCS -> max_proc,(n.evt.proc,n.evt,E.get_gcs n.evt.atom)::events
+      | GCS ->
+          max_proc,(n.evt.proc,n.evt,E.get_gcs n.evt.atom)::events
       | _ -> max_proc,events
     ) start_node (0,[]) in
     let gcs_events = List.rev gcs_events
-      |> List.map (fun (proc,event,annotation) ->
-      let delta = GCS.pointer_delta annotation in
-      proc,event,delta
+      |> List.filter_map (fun (proc,event,annotation) ->
+        GCS.pointer_delta annotation
+        |> Option.map (fun delta -> (proc,event,delta))
     ) in
     let proc_num = max_proc + 1 in
     let initial_events = if proc_num = 1 then begin
@@ -1114,9 +1128,7 @@ let check_cycle c =
         let gcs_val = match cell.(0) with
           | Value.GCS gcs -> Some gcs
           | _ -> None in
-        let gcsptr = GcsPtr.get n.evt.proc gcs in
-        let gcs_val,current,_ = E.set_gcsval n.evt.atom n.evt.proc gcsptr.GcsPtr.current gcs_val in
-        GcsPtr.set n.evt.proc (gcsptr.GcsPtr.location,current) gcs;
+        let gcs_val,_ = GcsPtr.set_gcsval n.evt gcs_val gcs in
         let v = Value.GCS gcs_val in
         let cell = Array.copy cell in
         cell.(0) <- v;
@@ -1214,11 +1226,7 @@ let check_cycle c =
         let value = match cell.(0) with
           | Value.GCS value -> Some value
           | _ -> None in
-        let gcsptr = GcsPtr.get n.evt.proc gcs in
-        let value,_,fault = E.set_gcsval n.evt.atom n.evt.proc gcsptr.GcsPtr.current value in
-        (* Assign pointer offsets along the successful path. *)
-        let current = gcsptr.GcsPtr.current + GCS.pointer_delta (E.get_gcs n.evt.atom) in
-        GcsPtr.set n.evt.proc (gcsptr.GcsPtr.location,current) gcs;
+        let value,fault = GcsPtr.set_gcsval n.evt value gcs in
         let check_fault = match do_no_fault,fault with
           | false,Some fault -> Some (Label.next_label "L",fault)
           | true,_ | _,None -> None in
@@ -1389,6 +1397,20 @@ let set_dep_v nss =
           else None
       else find_fault_com tail
 
+  let propagate_proc_number by_loc =
+    let update_proc pattern = function
+      | Value.GCS value -> Value.GCS (Value.propagate_proc_number pattern value)
+      | value -> value in
+    let rewrite_proc by_loc pattern =
+        List.iter (List.iter (fun node ->
+            node.evt <- {node.evt with v=update_proc pattern node.evt.v;cell=Array.map (update_proc pattern) node.evt.cell;})) by_loc in
+    List.iter (fun node_list ->
+      List.iter (fun node -> match node.evt.bank,node.evt.v with
+        | GCS,Value.GCS pattern when GCS.is_ret (E.get_gcs node.evt.atom) -> rewrite_proc by_loc pattern
+        | _ -> ()
+      ) node_list
+    ) by_loc
+
   let propagate_fault by_loc =
     let rec iter_with_tail f l =
       match l with
@@ -1471,6 +1493,7 @@ let finish n =
     eprintf "WRITE VALUES\n" ;
     debug_cycle stderr start_node
   end ;
+  propagate_proc_number by_loc;
   propagate_fault by_loc;
 (* Set dependency values *)
   (if do_morello then set_dep_v by_loc) ;
