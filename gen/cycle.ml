@@ -605,7 +605,8 @@ module CoSt = struct
 
   (* Check if `pte_val` might fault *)
   let label_pte_fault dir pte_val =
-    Some {label=Label.next_label "L"; expected=Value.can_fault dir pte_val; fault_type=None}
+    let fault_type = Value.fault_type dir pte_val in
+    Some {label=Label.next_label "L"; expected=Option.is_some fault_type; fault_type}
 
   (* Return a fresh label and the expected fault outcome if a fault check is
      needed. Otherwise return `None`. *)
