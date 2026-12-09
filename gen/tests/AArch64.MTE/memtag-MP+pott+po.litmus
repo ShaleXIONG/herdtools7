@@ -9,4 +9,4 @@ Variant=memtag
  STG X0,[X1] | L01: LDR W4,[X2] ;
  STG X2,[X3] | L00: LDR W5,[X1] ;
 
-exists (1:X4=0 /\ 1:X5=0 /\ not (fault(P1:L00,x)) /\ not (fault(P1:L01,y)))
+exists (1:X4=0 /\ 1:X5=0 /\ not (fault(P1:L00,x,TagCheck)) /\ not (fault(P1:L01,y,TagCheck)))

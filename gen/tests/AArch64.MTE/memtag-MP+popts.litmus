@@ -10,4 +10,4 @@ Variant=memtag
  STR W0,[X1] | MOV X4,X1        ;
  STG X2,[X3] | LDG X4,[X1]      ;
 
-exists (1:X0=0 /\ 1:X4=x:green /\ not (fault(P1:L00,y)))
+exists (1:X0=0 /\ 1:X4=x:green /\ not (fault(P1:L00,y,TagCheck)))

@@ -12,4 +12,4 @@ Variant=memtag
  L01: STXR W3,W2,[X0] |             ;
  CBNZ W3,Loop00       |             ;
 
-exists (0:X1=1 /\ not (fault(P0:L00,x)) /\ not (fault(P0:L01,x)))
+exists (0:X1=1 /\ not (fault(P0:L00,x,TagCheck)) /\ not (fault(P0:L01,x,TagCheck)))

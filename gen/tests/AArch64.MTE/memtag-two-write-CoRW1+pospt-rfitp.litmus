@@ -8,4 +8,4 @@ Variant=memtag
  L00: LDR W1,[X0] ;
  STG X0,[X2]      ;
 
-exists (0:X1=0 /\ not (fault(P0:L00,x)))
+exists (0:X1=0 /\ not (fault(P0:L00,x,TagCheck)))

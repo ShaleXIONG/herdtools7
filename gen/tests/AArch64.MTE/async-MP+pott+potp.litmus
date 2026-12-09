@@ -10,4 +10,4 @@ Variant=async memtag
  STG X2,[X3] | LDG X4,[X2]      ;
              | L00: LDR W5,[X1] ;
 
-exists (1:X4=y:red /\ 1:X5=0 /\ not (fault(P1)))
+exists (1:X4=y:red /\ 1:X5=0 /\ not (fault(P1,TagCheck)))

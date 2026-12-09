@@ -13,4 +13,4 @@ Variant=memtag
              | CBNZ W5,Loop00       ;
              | LDR W6,[X1]          ;
 
-exists (1:X0=0 /\ 1:X6=0 /\ not (fault(P1:L00,y)) /\ not (fault(P1:L01,y)))
+exists (1:X0=0 /\ 1:X6=0 /\ not (fault(P1:L00,y,TagCheck)) /\ not (fault(P1:L01,y,TagCheck)))
