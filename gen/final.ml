@@ -243,7 +243,7 @@ module Make : functor (O:Config) -> functor (C:ArchRun.S) ->
     | None -> finals
 
     let dump_val = function
-      | I (C.C.Value.GCS gcs) -> C.C.Value.pp_gcs_value ~hexa:O.hexa gcs
+      | I (C.C.Value.GCS gcs) -> C.C.Value.pp_gcs_entry gcs
       | I i -> C.C.Value.pp_v ~hexa:O.hexa i
       | S s -> s
 

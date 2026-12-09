@@ -290,10 +290,10 @@ module GCS = struct
   let compare_gcs g1 g2 = Misc.int_compare (rank g1) (rank g2)
   let pp_gcs = function Bl -> "Bl" | Ret -> "Ret" | Push -> "Push" | Pop -> "Pop" | Str -> "Str" | SS1 -> "SS1" | SS2 -> "SS2"
   let pointer_delta = function
-    | Bl -> Some (-1)
-    | Ret -> Some 1
+    | Bl|Push -> Some (-1)
+    | Ret|Pop -> Some 1
     | Str -> None
-    | Push|Pop|SS1|SS2 -> Warn.user_error "GCS pointer updates are not implemented"
+    | SS1|SS2 -> Warn.user_error "GCS pointer updates are not implemented"
   let is_ret = function Ret -> true | _ -> false
 end
 
@@ -798,15 +798,14 @@ module GCSCapState = struct
   let pp = function Valid -> "valid" | Inprogress -> "inprogress"
 end
 
-  type gcs_entry = GCSValue of int | GCSLabel of Code.proc * Label.t | GCSCap of Code.loc * GCSCapState.t
-  type gcs = gcs_entry array
-  let gcs_size = Array.length
+  type gcs = GCSDefault | GCSLabel of Code.proc * Label.t | GCSCap of Code.loc * GCSCapState.t
+  let default_gcs = GCSDefault
 
-  let compare_gcs_entry lhs rhs =
+  let gcs_compare lhs rhs =
       match lhs,rhs with
-      | GCSValue lhs,GCSValue rhs -> Base.Misc.int_compare lhs rhs
-      | GCSValue _,_ -> -1
-      | _,GCSValue _ -> 1
+      | GCSDefault,GCSDefault -> 0
+      | GCSDefault,_ -> -1
+      | _,GCSDefault -> 1
       | GCSLabel (p1,l1),GCSLabel (p2,l2) -> Label.Full.compare (p1,l1) (p2,l2)
       | GCSLabel _,GCSCap _ -> -1
       | GCSCap _,GCSLabel _ -> 1
@@ -814,73 +813,53 @@ end
           let c = Code.loc_compare lhs_loc rhs_loc in
           if c <> 0 then c else GCSCapState.compare lhs_idx rhs_idx
 
-  let gcs_compare lhs rhs = Array.compare compare_gcs_entry lhs rhs
-
-  let set_gcsval a proc offset gcs =
-    if offset < 0 then Warn.user_error "GCS pointer is outside the stack";
-    let gcs_atom = match a with
-      | StructuredAtom.GCSAccess a -> a
-      | _ -> Warn.user_error "Atom is not a GCS access" in
-    let gcs = match gcs,gcs_atom with
-      | None,GCS.Ret -> Array.make (offset+1) (GCSValue 0)
-      | None,GCS.Bl -> Array.make offset (GCSValue 0)
-      | None,GCS.Str -> [|GCSValue 0|]
-      | None,_ -> Warn.user_error "GCS annotation is not implemented"
-      | Some gcs,_ ->
-          if offset > Array.length gcs then
-            Warn.user_error "GCS pointer is outside the stack";
-          Array.copy gcs in
-    match gcs_atom with
-    | GCS.Bl ->
-        if offset <= 0 then Warn.user_error "BL requires space below the GCS pointer";
-        let current = offset - 1 in
-        gcs.(current) <- GCSLabel (proc,Label.next_label "GCS");
-        gcs,current,None
+  let update_gcsval a proc cell offset =
+    let annotation = get_gcs a in
+    let index,current = match annotation with
+      | GCS.Bl|GCS.Push -> offset-1,offset-1
+      | GCS.Ret|GCS.Pop -> offset,offset+1
+      | GCS.Str -> 0,offset
+      | GCS.SS1|GCS.SS2 -> Warn.user_error "GCS value updates are not implemented" in
+    if index < 0 || index >= Array.length cell then
+      Warn.user_error "GCS pointer is outside the stack";
+    let cell = Array.copy cell in
+    match annotation with
+    | GCS.Bl|GCS.Push|GCS.Str ->
+        let value = GCSLabel (proc,Label.next_label "GCS") in
+        cell.(index) <- value;
+        cell,current,value,None
     | GCS.Ret ->
-        if offset >= Array.length gcs then Warn.user_error "GCS pointer is outside the stack";
-        let actual = gcs.(offset) in
+        let actual = cell.(index) in
         let target = match actual with
           | GCSLabel (_,label) -> label
           | _ -> Label.next_label "GCS" in
         let expected = GCSLabel (proc,target) in
-        (* GCSSTR initially uses the writer's process, which may differ from RET.
+        (* GCSSTR and GCSPUSHM initially use the writer's process, which may differ from RET.
            Match label names here; propagate_proc_number resolves the process later. *)
         let do_fault = match actual with
           | GCSLabel (_,label) -> not (Label.equal label target)
           | _ -> true in
-        let current = if do_fault then offset else offset+1 in
-        [|expected|],current,Some do_fault
-    | GCS.Str ->
-        gcs.(0) <- GCSLabel (proc,Label.next_label "GCS");
-        gcs,offset,None
-    | (GCS.Push|GCS.Pop|GCS.SS1|GCS.SS2) ->
-        Warn.user_error "GCS value updates are not implemented"
+        (* Pointer assignment follows the successful path during cycle construction. *)
+        cell,current,expected,Some do_fault
+    | GCS.Pop ->
+        (* Pop the abstract entry without modelling alignment faults. *)
+        let value = cell.(index) in
+        cell,current,value,None
+    | GCS.SS1|GCS.SS2 -> assert false
 
-  let propagate_proc_number pattern gcs =
-    Array.map (function
-      | GCSLabel (_,label) as value ->
-          begin match Array.find_opt (function
-            | GCSLabel (_,target) -> Label.equal label target
-            | _ -> false) pattern with
-          | Some value -> value
-          | None -> value
-          end
-      | value -> value
-    ) gcs
+  let propagate_proc_number pattern gcs = match pattern,gcs with
+    | GCSLabel (_,target),GCSLabel (_,label) when Label.equal label target -> pattern
+    | _ -> gcs
 
-  let pp_gcs_entry ~hexa = function
-    | GCSValue v -> Printf.sprintf (if hexa then "0x%x" else "%d") v
+  let pp_gcs_entry = function
+    | GCSDefault -> "0"
     | GCSLabel (proc,lab) -> Printf.sprintf "label:\"%s:%s\"" (Code.pp_proc proc) (Label.pp lab)
     | GCSCap (loc,state) -> Printf.sprintf "SSCap(%s,%s)" (Code.pp_loc loc) (GCSCapState.pp state)
 
 
-  let pp_gcs_value ~hexa = function
-    | [|v|] -> pp_gcs_entry ~hexa v
-    | _ -> Warn.user_error "GCS access requires a single-entry value"
+  let pp_gcs gcs =
+    Printf.sprintf "ssval_t: {%s}" (pp_gcs_entry gcs)
 
-  let pp_gcs ~hexa es =
-    Printf.sprintf "ssval_t: {%s}"
-      (String.concat "," (List.map (pp_gcs_entry ~hexa) (Array.to_list es)))
 end
 
 module Location = ArchExtra_gen.MakeLocation(struct type nonrec reg = reg let pp_reg = pp_reg end)

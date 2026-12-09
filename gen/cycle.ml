@@ -107,7 +107,7 @@ module type S = sig
   val get_wide : node -> int StringMap.t
 (* Extract pair accesses from cycle. *)
   val get_pair : node -> StringSet.t
-  val get_gcs_locations : node -> StringSet.t
+  val get_gcs_locations : node -> int StringMap.t
 
 (* Re-extract edges out of cycle *)
   val extract_edges : node -> edge list
@@ -497,9 +497,11 @@ let find_non_pseudo_prev m = find_edge_prev non_pseudo m
   let get_gcs_locations m =
     fold
       (fun n locs -> match n.evt.loc,n.evt.bank with
-        | Data loc,GCS -> StringSet.add loc locs
+        | Data loc,GCS ->
+            let size = Array.length n.evt.cell in
+            StringMap.add loc size locs
         | _ -> locs)
-      m StringSet.empty
+      m StringMap.empty
 
 (* Add events in nodes *)
 
@@ -548,18 +550,16 @@ module GcsPtr = struct
     ptr.location <- location;
     ptr.current <- current
 
-  let set_gcsval event gcs_val gcs =
+  let update_gcsval event cell gcs =
     match GCS.pointer_delta (E.get_gcs event.atom) with
-    | Some delta ->
-      let gcsptr = get event.proc gcs in
-      let offset = gcsptr.current in
-      let gcs_val,_,fault = E.set_gcsval event.atom event.proc offset gcs_val in
-      (* Assign pointer offsets along the successful path. *)
-      set event.proc (gcsptr.location,offset+delta) gcs;
-      gcs_val,fault
+    | Some _ ->
+        let ptr = get event.proc gcs in
+        let cell,current,value,fault = E.update_gcsval event.atom event.proc cell ptr.current in
+        set event.proc (ptr.location,current) gcs;
+        cell,value,fault
     | None ->
-      let gcs_val,_,fault = E.set_gcsval event.atom event.proc 0 gcs_val in
-      gcs_val,fault
+        let cell,_,value,fault = E.update_gcsval event.atom event.proc cell 0 in
+        cell,value,fault
 
   let pp chan gcs_ptrs =
     Array.iteri (fun proc -> function
@@ -588,32 +588,37 @@ module GcsPtr = struct
       before @ after
     end else gcs_events in
     let initial = Array.make proc_num 0 in
+    let maximum = Array.make proc_num 0 in
     let gcs = Array.make proc_num None in
     let accumulated_delta = Array.make proc_num 0 in
     (* Decide the intial value per process *)
     List.iter (fun (proc,event,delta) ->
         accumulated_delta.(proc) <- accumulated_delta.(proc)+delta;
         initial.(proc) <- max initial.(proc) (-accumulated_delta.(proc));
+        maximum.(proc) <- max maximum.(proc) accumulated_delta.(proc);
         match gcs.(proc) with
         | None -> gcs.(proc) <- Some {location=event.loc;current=0;}
         | Some _ -> ()
       ) initial_events;
     Array.fill accumulated_delta 0 proc_num 0;
-    (* Decide the intial current for process cycle *)
-    List.iter (fun (proc,_,delta) ->
+    (* Decide the intial current for process cycle and collect the initial environment. *)
+    let env,sizes = List.fold_left (fun (env,sizes) (proc,_,delta) ->
       let ptr = get proc gcs in
       accumulated_delta.(proc) <- accumulated_delta.(proc)+delta;
-      ptr.current <- max ptr.current (-accumulated_delta.(proc))
-    ) gcs_events;
-    (* the initial gcs to the pre-condition *)
-    let _,env = Array.fold_left (fun (proc,env) ptr ->
-      let env = match ptr with
-    | None -> env
-    | Some ptr ->
-      (A.gcs_pointer proc,Value.Address (Code.as_data ptr.location,Some initial.(proc)))::env in
-      proc+1,env
-    ) (0,[]) gcs in
-    gcs,List.rev env
+      ptr.current <- max ptr.current (-accumulated_delta.(proc));
+      let pointer = A.gcs_pointer proc in
+      if List.mem_assoc pointer env then env,sizes
+      else
+        let loc = Code.as_data ptr.location in
+        let env = (pointer,Value.Address (loc,Some initial.(proc)))::env in
+        (* Shift the highest pointer position by the initial offset to get the stack size. *)
+        let size = max 1 (initial.(proc)+maximum.(proc)) in
+        let size = match StringMap.find_opt loc sizes with
+          | Some previous -> max size previous
+          | None -> size in
+        env,StringMap.add loc size sizes
+    ) ([],StringMap.empty) gcs_events in
+    gcs,List.rev env,sizes
 end
 
 (* Coherence definition *)
@@ -1125,13 +1130,7 @@ let check_cycle c =
       | Data _,Some W,Instr ->
         Warn.fatal "instruction annotation on a data location is not possible"
       | Data _,Some W,GCS ->
-        let gcs_val = match cell.(0) with
-          | Value.GCS gcs -> Some gcs
-          | _ -> None in
-        let gcs_val,_ = GcsPtr.set_gcsval n.evt gcs_val gcs in
-        let v = Value.GCS gcs_val in
-        let cell = Array.copy cell in
-        cell.(0) <- v;
+        let cell,v,_ = GcsPtr.update_gcsval n.evt cell gcs in
         n.evt <- { n.evt with v; cell; check_value; };
         (next_x_ok, CoSt.set_cell st cell)
       | Data _,Some W,Ord ->
@@ -1223,14 +1222,13 @@ let check_cycle c =
         n.evt <- { n.evt with check_value; } ;
         (next_x_ok, st)
       | Data _,Some R,GCS ->
-        let value = match cell.(0) with
-          | Value.GCS value -> Some value
-          | _ -> None in
-        let value,fault = GcsPtr.set_gcsval n.evt value gcs in
+        let cell,value,fault = GcsPtr.update_gcsval n.evt cell gcs in
+        let check_value = if GCS.is_ret (E.get_gcs n.evt.atom) then
+          Some false else check_value in
         let check_fault = match do_no_fault,fault with
           | false,Some fault -> Some (Label.next_label "L",fault)
           | true,_ | _,None -> None in
-        n.evt <- { n.evt with v = Value.GCS value; cell; check_value = Some false; check_fault; };
+        n.evt <- { n.evt with v = value; cell; check_value; check_fault; };
         (next_x_ok, st)
       | _,Some R,(Ord|Instr) ->
         let st = CoSt.implicit_pte_update st R in
@@ -1289,7 +1287,7 @@ let check_cycle c =
       ) (* END of the function applying to `fold_left` *) (next_x_ok, st) nss
   (* END of set_values_for_location *)
 
-  let set_values_for_locations gcs nss =
+  let set_values_for_locations gcs gcs_sizes nss =
     (* `initptes` contains the initial pte values, if they are non-default *)
     let _,initvals,vs =
       List.fold_left
@@ -1314,6 +1312,14 @@ let check_cycle c =
                     StringSet.union acc (E.get_machine_feature n.edge)
                   ) StringSet.empty ns in
               let init_st = CoSt.create init_val sz pte_val check_value check_fault machine_feature in
+              (* `cell` records the gcs stack; the array length gives the SS declaration size. *)
+              let init_st = if List.exists (fun n -> n.evt.bank = GCS) ns then begin
+                let size = match StringMap.find_opt (Code.as_data loc) gcs_sizes with
+                  | Some size -> size
+                  (* Default *)
+                  | None -> 1 in
+                CoSt.set_cell init_st (Array.make size (Value.GCS Value.default_gcs))
+              end else init_st in
               let next_x_ok,final_st = set_values_for_location gcs false init_st ns in
               let vf = (CoSt.get_cell final_st).(0),CoSt.get_pte_value final_st in
               let env = if init_val = 0 then env
@@ -1362,8 +1368,8 @@ let check_cycle c =
         with Not_found -> Warn.fatal "cannot set write values" in
         start_node,split_one_loc start_node
       | Exit -> Warn.fatal "cannot set write values" in
-    let gcs,gcs_init_env = GcsPtr.create start_node in
-    let initvals,vs = set_values_for_locations gcs nss in
+    let gcs,gcs_init_env,gcs_sizes = GcsPtr.create start_node in
+    let initvals,vs = set_values_for_locations gcs gcs_sizes nss in
     if O.debug.Debug_gen.cycle then GcsPtr.pp stderr gcs;
     start_node,nss,initvals@gcs_init_env,vs
 

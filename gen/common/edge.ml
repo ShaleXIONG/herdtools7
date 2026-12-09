@@ -44,7 +44,7 @@ module type S = sig
   val extract_value : value -> atom option -> value
   val set_pteval :
     atom option -> Value.pte -> (unit -> string) -> Value.pte
-  val set_gcsval : atom option -> Code.proc -> int -> Value.gcs option -> Value.gcs * int * bool option
+  val update_gcsval : atom option -> Code.proc -> value array -> int -> value array * int * value * bool option
   val get_gcs : atom option -> GCS.gcs
   val merge_atoms : atom -> atom -> atom option
   val is_ifetch : atom option -> bool
@@ -230,13 +230,13 @@ and module GCS = A.GCS = struct
   | None -> fun _ -> p
   | Some a -> A.Value.set_pteval a p
 
-  let set_gcsval ao proc offset gcs = match ao with
-  | None ->
-      begin match gcs with
-      | Some gcs -> gcs,offset,None
-      | None -> Warn.user_error "GCS value requires an access annotation"
-      end
-  | Some a -> A.Value.set_gcsval a proc offset gcs
+  let update_gcsval ao proc cell offset = match ao with
+  | None -> Warn.user_error "GCS value requires an access annotation"
+  | Some a ->
+      let gcs = Array.map (function Value.GCS value -> value | _ -> Value.default_gcs) cell in
+      let gcs,current,value,fault = A.Value.update_gcsval a proc gcs offset in
+      let cell = Array.map (fun value -> Value.GCS value) gcs in
+      cell,current,Value.GCS value,fault
 
   let get_gcs atom = A.get_gcs (Option.get atom)
 
