@@ -1,0 +1,12 @@
+(* diyone7 -arch AArch64 -variant shadowstack -metadata false -type int64_t -oneloc GCSStr PosWR Fri *)
+AArch64 CoWR0+posgcsstrp-fripgcsstr
+Variant=shadowstack
+{
+ SS(x,1);
+ 0:X0=x; 0:X1=label:"P0:GCS00"; int64_t 0:X2=0;
+}
+ P0             ;
+ GCSSTR X1,[X0] ;
+ LDR X2,[X0]    ;
+
+exists (0:X2=0)

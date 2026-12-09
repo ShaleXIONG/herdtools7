@@ -290,9 +290,11 @@ module GCS = struct
   let compare_gcs g1 g2 = Misc.int_compare (rank g1) (rank g2)
   let pp_gcs = function Bl -> "Bl" | Ret -> "Ret" | Push -> "Push" | Pop -> "Pop" | Str -> "Str" | SS1 -> "SS1" | SS2 -> "SS2"
   let pointer_delta = function
-    | Bl -> -1
-    | Ret -> 1
-    | Push|Pop|Str|SS1|SS2 -> Warn.user_error "GCS pointer updates are not implemented"
+    | Bl -> Some (-1)
+    | Ret -> Some 1
+    | Str -> None
+    | Push|Pop|SS1|SS2 -> Warn.user_error "GCS pointer updates are not implemented"
+  let is_ret = function Ret -> true | _ -> false
 end
 
 module StructuredAtom : sig
@@ -822,6 +824,7 @@ end
     let gcs = match gcs,gcs_atom with
       | None,GCS.Ret -> Array.make (offset+1) (GCSValue 0)
       | None,GCS.Bl -> Array.make offset (GCSValue 0)
+      | None,GCS.Str -> [|GCSValue 0|]
       | None,_ -> Warn.user_error "GCS annotation is not implemented"
       | Some gcs,_ ->
           if offset > Array.length gcs then
@@ -837,14 +840,33 @@ end
         if offset >= Array.length gcs then Warn.user_error "GCS pointer is outside the stack";
         let actual = gcs.(offset) in
         let target = match actual with
-          | GCSLabel (owner,label) when owner = proc -> label
+          | GCSLabel (_,label) -> label
           | _ -> Label.next_label "GCS" in
         let expected = GCSLabel (proc,target) in
-        let do_fault = compare_gcs_entry actual expected <> 0 in
+        (* GCSSTR initially uses the writer's process, which may differ from RET.
+           Match label names here; propagate_proc_number resolves the process later. *)
+        let do_fault = match actual with
+          | GCSLabel (_,label) -> not (Label.equal label target)
+          | _ -> true in
         let current = if do_fault then offset else offset+1 in
         [|expected|],current,Some do_fault
-    | (GCS.Push|GCS.Pop|GCS.Str|GCS.SS1|GCS.SS2) ->
+    | GCS.Str ->
+        gcs.(0) <- GCSLabel (proc,Label.next_label "GCS");
+        gcs,offset,None
+    | (GCS.Push|GCS.Pop|GCS.SS1|GCS.SS2) ->
         Warn.user_error "GCS value updates are not implemented"
+
+  let propagate_proc_number pattern gcs =
+    Array.map (function
+      | GCSLabel (_,label) as value ->
+          begin match Array.find_opt (function
+            | GCSLabel (_,target) -> Label.equal label target
+            | _ -> false) pattern with
+          | Some value -> value
+          | None -> value
+          end
+      | value -> value
+    ) gcs
 
   let pp_gcs_entry ~hexa = function
     | GCSValue v -> Printf.sprintf (if hexa then "0x%x" else "%d") v
