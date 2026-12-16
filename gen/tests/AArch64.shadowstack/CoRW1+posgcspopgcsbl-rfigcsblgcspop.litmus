@@ -1,0 +1,13 @@
+(* diyone7 -arch AArch64 -variant shadowstack -metadata false -oneloc GCSPop PosRW GCSBl Rfi *)
+AArch64 CoRW1+posgcspopgcsbl-rfigcsblgcspop
+Variant=shadowstack
+{
+ SS(x,1);
+ 0:GCSPR_EL1=&x[0];
+}
+ P0         ;
+ GCSPOPM X0 ;
+ BL GCS00   ;
+ GCS00:     ;
+
+exists (0:X0=label:"P0:GCS00")

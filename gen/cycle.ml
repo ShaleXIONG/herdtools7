@@ -1404,12 +1404,12 @@ let set_dep_v nss =
       else find_fault_com tail
 
   let propagate_proc_number by_loc =
-    let update_proc pattern = function
-      | Value.GCS value -> Value.GCS (Value.propagate_proc_number pattern value)
+    let update_proc atom pattern = function
+      | Value.GCS value -> Value.GCS (Value.propagate_proc_number atom pattern value)
       | value -> value in
     let rewrite_proc by_loc pattern =
         List.iter (List.iter (fun node ->
-            node.evt <- {node.evt with v=update_proc pattern node.evt.v;cell=Array.map (update_proc pattern) node.evt.cell;})) by_loc in
+            node.evt <- {node.evt with v=update_proc node.evt.atom pattern node.evt.v;cell=Array.map (update_proc None pattern) node.evt.cell;})) by_loc in
     List.iter (fun node_list ->
       List.iter (fun node -> match node.evt.bank,node.evt.v with
         | GCS,Value.GCS pattern when GCS.is_ret (E.get_gcs node.evt.atom) -> rewrite_proc by_loc pattern

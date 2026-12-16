@@ -837,8 +837,16 @@ module GCSValue = struct
         cell,current,value,None
     | GCS.SS1|GCS.SS2 -> assert false
 
-  let propagate_proc_number pattern gcs = match pattern,gcs with
-    | GCSLabel (_,target),GCSLabel (_,label) when Label.equal label target -> pattern
+  let propagate_proc_number atom pattern gcs = match pattern,gcs with
+    | GCSLabel (proc,target),GCSLabel (owner,label) when Label.equal label target ->
+        (* BL continuation labels belong to the process executing BL. Only
+           instruction operands are checked, not copies held in stack cells. *)
+        begin match atom with
+        | Some atom when get_gcs atom = GCS.Bl && proc <> owner ->
+            Warn.user_error "GCSRet cannot use a GCSBl label from another process"
+        | _ -> ()
+        end;
+        pattern
     | _ -> gcs
 
   let to_constant : gcs -> ParsedConstant.v = function

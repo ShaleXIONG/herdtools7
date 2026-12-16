@@ -1,0 +1,6 @@
+(* diyone7 -arch AArch64 -variant shadowstack -metadata false -oneloc GCSSS1 PosRW Rfi *)
+(*
+[2]
+diyone7: Fatal error: Test CoRW1+posgcsss1p-rfipgcsss1 [PosRWGCSSS1P RfiPGCSSS1] failed:
+GCS pointer updates are not implemented
+*)

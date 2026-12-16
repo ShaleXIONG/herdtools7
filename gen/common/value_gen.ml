@@ -45,7 +45,7 @@ module type GCSType = sig
   val default_gcs : gcs
   (* Returns the stack, pointer offset, instruction operand and optional fault check. *)
   val update_gcsval : atom -> Code.proc -> gcs array -> int -> gcs array * int * gcs * bool option
-  val propagate_proc_number : gcs -> gcs -> gcs
+  val propagate_proc_number : atom option -> gcs -> gcs -> gcs
 end
 
 module NoGCS(A:sig type atom end) = struct
@@ -56,7 +56,7 @@ module NoGCS(A:sig type atom end) = struct
   let gcs_compare _ _ = 0
   let default_gcs = ()
   let update_gcsval _ _ _ _ = Warn.user_error "GCS annotation is not implemented"
-  let propagate_proc_number _ gcs = gcs
+  let propagate_proc_number _ _ gcs = gcs
 end
 
 module type S = sig
